@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+
+# APK and decompiled sources - too large for git
+wonderfree.apk
+wonderfree_decoded/
