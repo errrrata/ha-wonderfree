@@ -1,0 +1,30 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Wonderfree",
+        "description": "Enter your Wonderfree account credentials.",
+        "data": {
+          "region": "Region",
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "pick_device": {
+        "title": "Select Device",
+        "description": "Multiple devices found on your account.",
+        "data": {
+          "device": "Device"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect \u2014 check credentials or internet.",
+      "no_devices": "No devices found on this account.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "Device already configured."
+    }
+  }
+}

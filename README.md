@@ -1,0 +1,103 @@
+# Wonderfree — Home Assistant Integration
+
+Home Assistant integration for devices managed by the **Wonderfree / Quectel EU IoT** platform (used by Oukitel power stations and other devices on the same cloud).
+
+Real-time updates via WebSocket push — no polling lag.
+
+---
+
+## Supported Devices
+
+Any device bound to a Wonderfree account. Entities are created automatically from the device's TSL (Thing Specification Language) schema fetched from the cloud, so any Quectel-platform device should work without code changes.
+
+Tested on: **Oukitel P2001 Plus** (2200 Wh / 2400 W portable power station).
+
+---
+
+## Installation
+
+### HACS (recommended)
+
+1. In HACS, go to **Integrations → Custom repositories**
+2. Add this repository URL, category **Integration**
+3. Install **Wonderfree**
+4. Restart Home Assistant
+
+### Manual
+
+Copy `custom_components/wonderfree/` into your HA `config/custom_components/` directory and restart.
+
+---
+
+## Configuration
+
+1. Go to **Settings → Devices & Services → Add Integration**
+2. Search for **Wonderfree**
+3. Select your region (EU / US / CN), enter your Wonderfree app email and password
+4. If your account has multiple devices, select which one to add
+
+Repeat step 1–4 to add additional devices.
+
+---
+
+## Entities
+
+Entities are generated automatically from the device's TSL. For the Oukitel P2001 Plus:
+
+### Sensors
+| Entity | Unit | Notes |
+|---|---|---|
+| Battery | % | |
+| Total Input Power | W | |
+| AC Charging Power | W | 0 when not charging from AC |
+| DC Charging Power | W | 0 when not charging from solar/DC |
+| Total Output Power | W | |
+| AC Output Power | W | AC socket |
+| DC Output Power | W | 12 V car socket |
+| USB-C 1–4 Power | W | Per port |
+| USB-A 1–2 Power | W | Per port |
+| Remaining Discharge Time | min | |
+| Remaining Charge Time | min | Unavailable when not charging |
+| Temperature | °C | |
+| Inverter Firmware | — | Disabled by default |
+| BMS Firmware | — | Disabled by default |
+
+### Binary Sensors
+| Entity | Notes |
+|---|---|
+| External Power | On when any input power is detected |
+
+### Switches
+| Entity | Notes |
+|---|---|
+| AC Output | Toggle AC sockets |
+| USB Output | Toggle USB ports |
+| DC Output | Toggle 12 V car socket |
+
+### Selects
+| Entity | Options |
+|---|---|
+| AC Output Voltage | 100 / 110 / 120 / 220 / 230 / 240 V |
+| AC Output Frequency | 50 Hz / 60 Hz |
+
+### Numbers
+| Entity | Range | Notes |
+|---|---|---|
+| AC Charging Limit | 30–100 % | Max SOC for AC charging |
+
+---
+
+## How It Works
+
+The integration connects to the Quectel IoT cloud via WebSocket immediately after setup. Device property changes are pushed in real time — typically within 1–2 seconds of the device reporting.
+
+A 60-second HTTP poll runs as a fallback in case the WebSocket connection drops.
+
+See [PROTOCOL.md](PROTOCOL.md) for full reverse-engineering documentation of the Quectel EU IoT API and WebSocket protocol.
+
+---
+
+## Known Issues
+
+- **`ac_input = 0` while plugged in**: When `battery_percentage >= AC Charging Limit`, the device stops charging and reports `ac_input = 0`. Set the AC Charging Limit to 100% to allow charging to full.
+- **`AC Output Voltage` shows unknown on first load**: This property is only reported when it changes. The value you set will be shown immediately; the device's current value won't appear until it changes.
