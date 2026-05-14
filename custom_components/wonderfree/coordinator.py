@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant, callback
@@ -16,6 +17,15 @@ from .tsl import TslProperty
 from .ws_client import OukitelWebSocket
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long the WebSocket can stay quiet (no MATTR pushes) before we treat it
+# as suspicious and start escalating: nudge the device first, then force a
+# reconnect if data still doesn't flow. Active devices push every few seconds
+# so 60s of total silence is a strong signal something is wrong.
+_SILENCE_WATCHDOG_SECONDS = 60
+# After this many consecutive silent windows (nudges that didn't help) we
+# assume the WebSocket itself is dead-but-undetected and force a reconnect.
+_NUDGES_BEFORE_RECONNECT = 2
 
 
 class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
@@ -44,6 +54,8 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self.serial_number = serial_number
         self.tsl_properties: list[TslProperty] = tsl_properties or []
         self._ws: OukitelWebSocket | None = None
+        self._last_ws_data_at: float = 0.0  # monotonic timestamp of last MATTR
+        self._watchdog_task: asyncio.Task | None = None
 
         # Single DeviceInfo instance shared by all entities for this device.
         self.device_info = DeviceInfo(
@@ -76,8 +88,12 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
             on_online=self._handle_ws_online,
         )
         self.hass.async_create_task(self._ws.start())
+        self._watchdog_task = self.hass.async_create_task(self._silence_watchdog())
 
     async def stop_websocket(self) -> None:
+        if self._watchdog_task:
+            self._watchdog_task.cancel()
+            self._watchdog_task = None
         if self._ws:
             await self._ws.stop()
             self._ws = None
@@ -88,6 +104,7 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
 
     @callback
     def _handle_ws_data(self, properties: dict[str, str | None]) -> None:
+        self._last_ws_data_at = time.monotonic()
         current = dict(self.data or {})
         current.update(properties)
         self.async_set_updated_data(current)
@@ -95,6 +112,62 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
     @callback
     def _handle_ws_online(self, online: bool) -> None:
         _LOGGER.debug("Device online via WebSocket: %s", online)
+
+    # ------------------------------------------------------------------
+    # Silence watchdog — adaptive high-frequency reporting + reconnect
+    # ------------------------------------------------------------------
+    # Active devices push MATTR every few seconds. When data stops flowing
+    # for longer than _SILENCE_WATCHDOG_SECONDS, escalate:
+    #   1. First silent window  → nudge device into high-frequency reporting
+    #   2. Second silent window → nudge again (maybe earlier nudge was lost)
+    #   3. Third silent window  → force WebSocket reconnect (TCP looks alive
+    #      but no application data is flowing — a dead connection that
+    #      aiohttp's heartbeat can't detect)
+    # After data resumes the escalation resets.
+
+    async def _silence_watchdog(self) -> None:
+        consecutive_silent_windows = 0
+        # Track the start time so the first window's "data age" makes sense
+        # even before any MATTR has ever arrived.
+        started_at = time.monotonic()
+        try:
+            while self._ws is not None:
+                await asyncio.sleep(_SILENCE_WATCHDOG_SECONDS)
+                if self._ws is None:
+                    return
+                reference = self._last_ws_data_at or started_at
+                idle = time.monotonic() - reference
+                if idle < _SILENCE_WATCHDOG_SECONDS:
+                    if consecutive_silent_windows:
+                        _LOGGER.debug("Silence watchdog: data resumed after %d silent window(s)",
+                                      consecutive_silent_windows)
+                    consecutive_silent_windows = 0
+                    continue
+
+                consecutive_silent_windows += 1
+                if consecutive_silent_windows <= _NUDGES_BEFORE_RECONNECT:
+                    _LOGGER.info(
+                        "No WebSocket data in %.0fs — nudging device into high-frequency reporting (window %d)",
+                        idle, consecutive_silent_windows,
+                    )
+                    try:
+                        await self.api.set_property(self.pk, self.dk, "high_frequency_reporting", "2")
+                    except Exception as err:
+                        _LOGGER.warning("Nudge failed: %s", err)
+                else:
+                    _LOGGER.warning(
+                        "No WebSocket data in %.0fs and %d nudges had no effect — forcing reconnect",
+                        idle, consecutive_silent_windows - 1,
+                    )
+                    if self._ws:
+                        try:
+                            await self._ws.force_reconnect()
+                        except Exception as err:
+                            _LOGGER.warning("Force-reconnect failed: %s", err)
+                    consecutive_silent_windows = 0
+                    started_at = time.monotonic()  # restart the silence window
+        except asyncio.CancelledError:
+            return
 
     # ------------------------------------------------------------------
     # Periodic HTTP fallback poll

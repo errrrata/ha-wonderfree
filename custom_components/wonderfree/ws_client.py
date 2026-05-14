@@ -57,6 +57,23 @@ class OukitelWebSocket:
             except asyncio.CancelledError:
                 pass
 
+    async def force_reconnect(self) -> None:
+        """Cancel the current connection and let _run reconnect immediately.
+
+        Used when the WebSocket appears alive (TCP up, heartbeats responding)
+        but no application data is flowing — likely a dead connection that
+        aiohttp can't detect.
+        """
+        if not self._running or not self._task:
+            return
+        _LOGGER.info("WebSocket: forcing reconnect")
+        self._task.cancel()
+        try:
+            await self._task
+        except asyncio.CancelledError:
+            pass
+        self._task = asyncio.ensure_future(self._run())
+
     # ------------------------------------------------------------------
     # Internal loop
     # ------------------------------------------------------------------

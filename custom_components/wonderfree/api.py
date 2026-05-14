@@ -15,6 +15,10 @@ from Crypto.Util.Padding import pad
 
 from .const import DEFAULT_REGION, REGIONS
 
+# Hard cap on every HTTP call. Without this, a stalled cloud response
+# (TCP connected but never sends data) blocks integration setup forever.
+_HTTP_TIMEOUT = aiohttp.ClientTimeout(total=15)
+
 
 def _random_str(length: int = 16) -> str:
     return "".join(random.choices(string.ascii_letters + string.digits, k=length))
@@ -72,6 +76,7 @@ class QuectelApi:
             data={"email": email, "pwd": enc_pwd, "random": rand,
                   "userDomain": self._user_domain, "signature": signature},
             headers=_headers(),
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
@@ -95,6 +100,7 @@ class QuectelApi:
             f"{self._api_base}/v2/binding/enduserapi/userDeviceList",
             params={"currentPage": 1, "pageSize": 50},
             headers=_headers(self.token),
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
@@ -114,6 +120,7 @@ class QuectelApi:
                 "page": 1, "pageSize": 1,
             },
             headers=_headers(self.token),
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
@@ -128,6 +135,7 @@ class QuectelApi:
             f"{self._api_base}/v2/binding/enduserapi/productTSL",
             params={"pk": pk},
             headers=_headers(self.token),
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
@@ -149,6 +157,7 @@ class QuectelApi:
             f"{self._api_base}/v2/binding/enduserapi/batchControlDevice",
             json=payload,
             headers=_headers(self.token),
+            timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
