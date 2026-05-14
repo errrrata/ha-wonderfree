@@ -12,7 +12,14 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import QuectelApi, QuectelApiError
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, PROPERTY_CODES, STRUCT_CODES
+from .const import (
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    HFR_NUDGE_MODE,
+    PROP_HIGH_FREQUENCY_REPORTING,
+    PROPERTY_CODES,
+    STRUCT_CODES,
+)
 from .tsl import TslProperty
 from .ws_client import OukitelWebSocket
 
@@ -26,6 +33,11 @@ _SILENCE_WATCHDOG_SECONDS = 60
 # After this many consecutive silent windows (nudges that didn't help) we
 # assume the WebSocket itself is dead-but-undetected and force a reconnect.
 _NUDGES_BEFORE_RECONNECT = 2
+# After the device starts pushing data again following a nudge, wait this
+# long before politely restoring the user's preferred high_frequency_reporting
+# mode (i.e. undoing our nudge). Long enough to confirm data flow is stable;
+# short enough to be a good citizen if the device is naturally active.
+_RESTORE_USER_MODE_AFTER_SECONDS = 120
 
 
 class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
@@ -54,7 +66,10 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self.serial_number = serial_number
         self.tsl_properties: list[TslProperty] = tsl_properties or []
         self._ws: OukitelWebSocket | None = None
-        self._last_ws_data_at: float = 0.0  # monotonic timestamp of last MATTR
+        self._last_ws_data_at: float = 0.0      # monotonic timestamp of last MATTR
+        self._data_resumed_at: float = 0.0      # data resumed after most recent nudge
+        self._user_desired_hfr: str | None = None  # last non-nudge value we observed
+        self._nudge_in_effect: bool = False     # we issued a nudge and haven't restored yet
         self._watchdog_task: asyncio.Task | None = None
 
         # Single DeviceInfo instance shared by all entities for this device.
@@ -104,7 +119,19 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
 
     @callback
     def _handle_ws_data(self, properties: dict[str, str | None]) -> None:
-        self._last_ws_data_at = time.monotonic()
+        now = time.monotonic()
+        # First data after a nudge marks the start of "data has resumed".
+        if self._nudge_in_effect and not self._data_resumed_at:
+            self._data_resumed_at = now
+        self._last_ws_data_at = now
+
+        # If the device just told us its high_frequency_reporting value and it
+        # ISN'T the value we forced via a nudge, that's the user/device's
+        # natural preference — remember it so we can restore later.
+        new_hfr = properties.get(PROP_HIGH_FREQUENCY_REPORTING)
+        if new_hfr is not None and new_hfr != HFR_NUDGE_MODE:
+            self._user_desired_hfr = new_hfr
+
         current = dict(self.data or {})
         current.update(properties)
         self.async_set_updated_data(current)
@@ -123,7 +150,9 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
     #   3. Third silent window  → force WebSocket reconnect (TCP looks alive
     #      but no application data is flowing — a dead connection that
     #      aiohttp's heartbeat can't detect)
-    # After data resumes the escalation resets.
+    # Once data has been flowing again for _RESTORE_USER_MODE_AFTER_SECONDS
+    # we politely restore the user's preferred high_frequency_reporting value
+    # so we're not silently overriding their choice.
 
     async def _silence_watchdog(self) -> None:
         consecutive_silent_windows = 0
@@ -137,23 +166,26 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
                     return
                 reference = self._last_ws_data_at or started_at
                 idle = time.monotonic() - reference
+
                 if idle < _SILENCE_WATCHDOG_SECONDS:
+                    # Data is flowing.
                     if consecutive_silent_windows:
                         _LOGGER.debug("Silence watchdog: data resumed after %d silent window(s)",
                                       consecutive_silent_windows)
-                    consecutive_silent_windows = 0
+                        consecutive_silent_windows = 0
+                    # Politely restore the user's preferred mode if our nudge
+                    # is still in effect and data has been stable long enough.
+                    if (self._nudge_in_effect
+                            and self._data_resumed_at
+                            and time.monotonic() - self._data_resumed_at
+                                >= _RESTORE_USER_MODE_AFTER_SECONDS):
+                        await self._restore_user_hfr_mode()
                     continue
 
+                # No data this window — escalate.
                 consecutive_silent_windows += 1
                 if consecutive_silent_windows <= _NUDGES_BEFORE_RECONNECT:
-                    _LOGGER.info(
-                        "No WebSocket data in %.0fs — nudging device into high-frequency reporting (window %d)",
-                        idle, consecutive_silent_windows,
-                    )
-                    try:
-                        await self.api.set_property(self.pk, self.dk, "high_frequency_reporting", "2")
-                    except Exception as err:
-                        _LOGGER.warning("Nudge failed: %s", err)
+                    await self._nudge_high_freq(idle, consecutive_silent_windows)
                 else:
                     _LOGGER.warning(
                         "No WebSocket data in %.0fs and %d nudges had no effect — forcing reconnect",
@@ -168,6 +200,46 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
                     started_at = time.monotonic()  # restart the silence window
         except asyncio.CancelledError:
             return
+
+    async def _nudge_high_freq(self, idle: float, window: int) -> None:
+        """Set high_frequency_reporting to wake the device into actively pushing.
+
+        Snapshots the device's current value first so we can restore it later.
+        """
+        # Snapshot user-desired mode the first time we nudge in this episode.
+        if not self._nudge_in_effect:
+            current = (self.data or {}).get(PROP_HIGH_FREQUENCY_REPORTING)
+            if current is not None and current != HFR_NUDGE_MODE:
+                self._user_desired_hfr = current
+
+        _LOGGER.info(
+            "No WebSocket data in %.0fs — nudging device into high-frequency reporting (window %d)",
+            idle, window,
+        )
+        try:
+            await self.api.set_property(self.pk, self.dk, PROP_HIGH_FREQUENCY_REPORTING, HFR_NUDGE_MODE)
+            self._nudge_in_effect = True
+            self._data_resumed_at = 0.0
+        except Exception as err:
+            _LOGGER.warning("Nudge failed: %s", err)
+
+    async def _restore_user_hfr_mode(self) -> None:
+        """Undo a previous nudge by restoring the user's preferred mode."""
+        target = self._user_desired_hfr
+        if not target or target == HFR_NUDGE_MODE:
+            # Nothing concrete to restore to — just mark the nudge as done so
+            # we don't keep checking. Device will time itself out naturally.
+            self._nudge_in_effect = False
+            self._data_resumed_at = 0.0
+            return
+        try:
+            await self.api.set_property(self.pk, self.dk, PROP_HIGH_FREQUENCY_REPORTING, target)
+            _LOGGER.info("Restored high_frequency_reporting to user mode %s", target)
+        except Exception as err:
+            _LOGGER.warning("Restore to user mode failed: %s", err)
+        finally:
+            self._nudge_in_effect = False
+            self._data_resumed_at = 0.0
 
     # ------------------------------------------------------------------
     # Periodic HTTP fallback poll

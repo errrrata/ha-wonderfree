@@ -74,3 +74,26 @@ STRUCT_CODES = [
     "typec_data",
     "usb_data",
 ]
+
+# ----------------------------------------------------------------------
+# Wire-format constants for property codes/values used by integration logic
+# (i.e. values we send to or expect from the cloud as strings).
+# ----------------------------------------------------------------------
+
+# BOOL property wire format (as sent in batchControlDevice payload).
+BOOL_TRUE  = "true"
+BOOL_FALSE = "false"
+
+# TSL property code referenced by the silence-watchdog logic.
+PROP_HIGH_FREQUENCY_REPORTING = "high_frequency_reporting"
+
+# high_frequency_reporting ENUM values (from TSL spec).
+HFR_DISABLED  = "0"
+HFR_LAN       = "1"
+HFR_WIFI      = "2"
+HFR_LAN_WIFI  = "3"
+
+# The mode the silence watchdog uses to nudge a silent device back to life.
+# Mode 3 (LAN + WiFi) is more "complete" than WiFi-only — covers any wake-up
+# path the firmware might prefer, at no real extra cost to us.
+HFR_NUDGE_MODE = HFR_LAN_WIFI

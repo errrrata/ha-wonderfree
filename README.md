@@ -97,9 +97,9 @@ A 60-second HTTP poll runs as a fallback in case the WebSocket connection drops.
 
 The device only pushes data while it's actively reporting; when idle (battery full, no load) it can fall silent for long stretches, and the WebSocket can also enter a "dead but undetected" state where the TCP connection stays alive but no application data flows. A watchdog inside the coordinator handles both cases:
 
-1. After 60 seconds of WebSocket silence, the integration sets `high_frequency_reporting = 2` on the device to wake it back into actively pushing updates.
+1. After 60 seconds of WebSocket silence, the integration sets `high_frequency_reporting = 3` (LAN + WiFi) on the device to wake it back into actively pushing updates. The previous value is remembered first.
 2. If silence persists through a second nudge, the integration forces a WebSocket reconnect.
-3. As soon as MATTR data resumes, the watchdog goes back to passive monitoring.
+3. As soon as MATTR data resumes and stays stable for 2 minutes, the integration restores `high_frequency_reporting` to whatever value you (or the device) had configured before the nudge.
 
 This means the integration self-heals without user intervention even after cloud-side or device-side glitches.
 

@@ -1,7 +1,7 @@
 {
   "domain": "wonderfree",
   "name": "Wonderfree",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "documentation": "https://github.com/errrrata/hacs-wonderfree",
   "requirements": [
     "pycryptodome>=3.0"

@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import BOOL_FALSE, BOOL_TRUE, DOMAIN
 from .coordinator import OukitelCoordinator
 from .tsl import TslProperty
 
@@ -82,16 +82,16 @@ class OukitelSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.api.set_property(
             self.coordinator.pk, self.coordinator.dk,
-            self.entity_description.property_code, "true",
+            self.entity_description.property_code, BOOL_TRUE,
         )
-        _push(self.coordinator, self.entity_description.property_code, "true")
+        _push(self.coordinator, self.entity_description.property_code, BOOL_TRUE)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.api.set_property(
             self.coordinator.pk, self.coordinator.dk,
-            self.entity_description.property_code, "false",
+            self.entity_description.property_code, BOOL_FALSE,
         )
-        _push(self.coordinator, self.entity_description.property_code, "false")
+        _push(self.coordinator, self.entity_description.property_code, BOOL_FALSE)
 
 class OukitelDynamicSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
     """Auto-generated switch for a writable BOOL TSL property."""
@@ -113,15 +113,15 @@ class OukitelDynamicSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.api.set_property(
-            self.coordinator.pk, self.coordinator.dk, self._code, "true"
+            self.coordinator.pk, self.coordinator.dk, self._code, BOOL_TRUE
         )
-        _push(self.coordinator, self._code, "true")
+        _push(self.coordinator, self._code, BOOL_TRUE)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.api.set_property(
-            self.coordinator.pk, self.coordinator.dk, self._code, "false"
+            self.coordinator.pk, self.coordinator.dk, self._code, BOOL_FALSE
         )
-        _push(self.coordinator, self._code, "false")
+        _push(self.coordinator, self._code, BOOL_FALSE)
 
 
 def _push(coordinator: OukitelCoordinator, code: str, value: str) -> None:
