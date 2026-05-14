@@ -75,4 +75,4 @@ Server sends `{"data":"pong"}` keepalives — ignore. Reconnect with exponential
 
 Properties are fetched at runtime from the TSL schema endpoint (`GET /v2/binding/enduserapi/productTSL?pk=<pk>`). Control commands go to `POST /v2/binding/enduserapi/batchControlDevice`.
 
-Setting `high_frequency_reporting = 2` (WiFi mode) makes the device push updates frequently — the integration sets this on startup.
+Setting `high_frequency_reporting = 2` (WiFi mode) makes the device push updates frequently. The integration does NOT force this on startup — a silence watchdog in `coordinator.py` only sets it when no WebSocket data has been received for 60 s, and escalates to a forced WS reconnect if nudging doesn't restore data flow. Active devices are left in their natural reporting mode.

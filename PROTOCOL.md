@@ -327,13 +327,13 @@ Reversed from `ve2.java`. Device ID = `"qd" + productKey + deviceKey`.
 
 ## High-Frequency Reporting
 
-By default the device reports property updates every ~60 seconds. Setting `high_frequency_reporting` to `2` (WiFi) causes the device to push updates more frequently.
+By default the device reports property updates every ~60 seconds, and may stop reporting at all when idle. Setting `high_frequency_reporting` to `2` (WiFi) causes the device to push updates continuously every few seconds.
 
 ```json
 "data": "[{\"high_frequency_reporting\": \"2\"}]"
 ```
 
-This property is exposed as a select entity in the integration and can be controlled manually.
+The device appears to time out of this mode after ~90 seconds of inactivity, so this command needs to be re-sent periodically when no other state changes are triggering pushes. The integration handles this automatically via a silence watchdog (see `coordinator.py`). The property is also exposed as a select entity so it can be controlled manually.
 
 ---
 
