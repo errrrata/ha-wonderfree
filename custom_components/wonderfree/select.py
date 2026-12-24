@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -41,15 +40,6 @@ SELECTS: tuple[OukitelSelectDescription, ...] = (
         option_map={"0": "50 Hz", "1": "60 Hz"},
         reverse_map={"50 Hz": "0", "60 Hz": "1"},
     ),
-    OukitelSelectDescription(
-        key=PROP_HIGH_FREQUENCY_REPORTING,
-        property_code=PROP_HIGH_FREQUENCY_REPORTING,
-        name="Fast Reporting",
-        icon="mdi:update",
-        entity_category=EntityCategory.CONFIG,
-        option_map={"0": "Off", "1": "LAN", "2": "WiFi", "3": "LAN + WiFi"},
-        reverse_map={"Off": "0", "LAN": "1", "WiFi": "2", "LAN + WiFi": "3"},
-    ),
 )
 
 
@@ -61,7 +51,8 @@ async def async_setup_entry(
     coordinator: OukitelCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list = [OukitelSelect(coordinator, desc) for desc in SELECTS]
 
-    known = {desc.property_code for desc in SELECTS}
+    # The Live Updates switch takes care of the reporting mode
+    known = {desc.property_code for desc in SELECTS} | {PROP_HIGH_FREQUENCY_REPORTING}
     for prop in coordinator.tsl_properties:
         if prop.data_type == "ENUM" and prop.is_writable and prop.enum_specs and prop.code not in known:
             entities.append(OukitelDynamicSelect(coordinator, prop))

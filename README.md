@@ -56,8 +56,8 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 | DC Output Power | W | 12 V car socket |
 | USB-C 1–4 Power | W | Per port |
 | USB-A 1–2 Power | W | Per port |
-| Remaining Discharge Time | min | |
-| Remaining Charge Time | min | Unavailable when not charging |
+| Remaining Discharge Time | min | Estimated by the device. Unknown while charging. On mains power it counts only what the battery itself loses, so it can be days |
+| Remaining Charge Time | min | Unknown when not charging |
 | Temperature | °C | |
 | Inverter Firmware | — | Disabled by default |
 | BMS Firmware | — | Disabled by default |
@@ -73,24 +73,24 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 | AC Output | Toggle AC sockets |
 | USB Output | Toggle USB ports |
 | DC Output | Toggle 12 V car socket |
+| Live Updates | Off by default. Keeps the device reporting every few seconds, at the cost of more cloud requests and more recorded history |
 
 ### Selects
 | Entity | Options |
 |---|---|
 | AC Output Voltage | 100 / 110 / 120 / 220 / 230 / 240 V |
 | AC Output Frequency | 50 Hz / 60 Hz |
-| Fast Reporting | Off / LAN / WiFi / LAN + WiFi. The watchdog below also changes it |
 
 ### Numbers
 | Entity | Range | Notes |
 |---|---|---|
-| AC Charging Limit | 30–100 % | Max SOC for AC charging |
+| AC Charging Power Limit | 30–100 % | Highest AC charging power. On a P2001 Plus 80 % gave 640 W and 89 % gave 712 W, so 100 % should be 800 W |
 
 ---
 
 ## How It Works
 
-The integration connects to the Quectel IoT cloud via WebSocket immediately after setup. Device property changes are pushed within 1–2 seconds of the device reporting. A P2001 Plus was seen to report for about 90 seconds after each wake-up and then go quiet until the watchdog woke it again, so values can be up to about 90 seconds old.
+The integration connects to the Quectel IoT cloud via WebSocket immediately after setup. Device property changes are pushed within 1–2 seconds of the device reporting. A P2001 Plus was seen to report for about 90 seconds after each wake-up and then go quiet until the watchdog woke it again, so values can be up to about 90 seconds old. Turn on Live Updates to avoid that.
 
 When nothing was pushed for 60 seconds, all current values are read over HTTP. Entities become unavailable when that fails, until the cloud can be reached again.
 
@@ -110,4 +110,5 @@ See [PROTOCOL.md](PROTOCOL.md) for full reverse-engineering documentation of the
 
 ## Known Issues
 
-- **`ac_input = 0` while plugged in**: When `battery_percentage >= AC Charging Limit`, the device stops charging and reports `ac_input = 0`. Set the AC Charging Limit to 100% to allow charging to full.
+- **AC Charging Power is 0 while plugged in**: A full battery is left to drop to about 95 % before the device charges it again.
+- **External Power may stay on during a power cut**: it is on when Total Input Power is not 0, which by our notes also counts power taken from the battery. Not tested.

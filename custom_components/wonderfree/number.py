@@ -37,8 +37,9 @@ async def async_setup_entry(
 
 class OukitelChargingLimit(CoordinatorEntity[OukitelCoordinator], NumberEntity):
     _attr_has_entity_name = True
-    _attr_name = "AC Charging Limit"
-    _attr_icon = "mdi:battery-charging-80"
+    # Percentage of the highest charging power, not a battery level
+    _attr_name = "AC Charging Power Limit"
+    _attr_icon = "mdi:speedometer"
     _attr_native_min_value = 30
     _attr_native_max_value = 100
     _attr_native_step = 1

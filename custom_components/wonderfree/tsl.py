@@ -26,6 +26,15 @@ class TslProperty:
     def is_writable(self) -> bool:
         return self.mode in ("rw", "w")
 
+    @property
+    def has_control(self) -> bool:
+        """Whether it gets a switch, select or number, and so needs no sensor."""
+        return self.is_writable and (
+            self.data_type == "BOOL"
+            or (self.data_type == "ENUM" and bool(self.enum_specs))
+            or (self.data_type in ("INT", "FLOAT") and self.min_val is not None and self.max_val is not None)
+        )
+
 
 def _parse_one(raw: dict, parent_mode: str = "r") -> TslProperty | None:
     code = (raw.get("code") or "").strip()

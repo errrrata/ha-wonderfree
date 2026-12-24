@@ -6,11 +6,13 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import BOOL_FALSE, BOOL_TRUE, DOMAIN
+from .const import BOOL_FALSE, BOOL_TRUE, DOMAIN, PROP_HIGH_FREQUENCY_REPORTING
 from .coordinator import OukitelCoordinator
 from .tsl import TslProperty
 
@@ -49,6 +51,8 @@ async def async_setup_entry(
 ) -> None:
     coordinator: OukitelCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list = [OukitelSwitch(coordinator, desc) for desc in SWITCHES]
+    if any(prop.code == PROP_HIGH_FREQUENCY_REPORTING for prop in coordinator.tsl_properties):
+        entities.append(LiveUpdatesSwitch(coordinator))
 
     known = {desc.property_code for desc in SWITCHES}
     for prop in coordinator.tsl_properties:
@@ -92,6 +96,37 @@ class OukitelSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
             self.entity_description.property_code, BOOL_FALSE,
         )
         _push(self.coordinator, self.entity_description.property_code, BOOL_FALSE)
+
+
+class LiveUpdatesSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity, RestoreEntity):
+    """Keeps the device reporting all the time. A setting of this integration."""
+    _attr_has_entity_name = True
+    _attr_name = "Live Updates"
+    _attr_icon = "mdi:update"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: OukitelCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.pk}_{coordinator.dk}_live_updates"
+        self._attr_device_info = coordinator.device_info
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) and last.state == STATE_ON:
+            await self.coordinator.set_live_updates(True)
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.live_updates
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.set_live_updates(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.set_live_updates(False)
+        self.async_write_ha_state()
+
 
 class OukitelDynamicSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
     """Auto-generated switch for a writable BOOL TSL property."""

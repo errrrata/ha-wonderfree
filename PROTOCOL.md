@@ -242,7 +242,8 @@ STRUCT properties are pushed as inline dicts in WebSocket messages and as JSON s
 - `dc_input` — DC/solar-to-battery charging power; 0 when not charging
 - `remain_time` — estimated discharge time at current load; only meaningful when discharging
 - `remain_charging_time` — estimated time to full; only meaningful when `ac_input > 0` or `dc_input > 0`
-- `ac_charging_limit` — battery will not AC-charge when `battery_percentage >= ac_charging_limit`
+- `ac_charging_limit` — highest AC charging power in percent, not a battery level: 80 gave 640 W and 89 gave 712 W
+- `remain_time` and `remain_charging_time` carry the same number: time to full when charging, else time to empty
 
 ---
 
@@ -334,12 +335,12 @@ By default the device reports property updates every ~60 seconds, and may stop r
 "data": "[{\"high_frequency_reporting\": \"2\"}]"
 ```
 
-The device appears to time out of this mode after ~90 seconds of inactivity, so this command needs to be re-sent periodically when no other state changes are triggering pushes. The integration handles this automatically via a silence watchdog (see `coordinator.py`). The property is also exposed as a select entity so it can be controlled manually.
+The device appears to time out of this mode about 90 seconds after the command, even while data flows, so this command needs to be re-sent periodically when no other state changes are triggering pushes. The integration handles this automatically via a silence watchdog (see `coordinator.py`). The Live Updates switch re-sends it every 60 seconds.
 
 ---
 
 ## Known Issues & Limitations
 
-- **`ac_input = 0` while plugged in**: When `battery_percentage >= ac_charging_limit`, the device stops AC charging and reports `ac_input = 0`. Set `AC Charging Limit` to 100% to allow charging to full.
+- **`ac_input = 0` while plugged in**: a full battery is left to drop to about 95 % before the device charges it again.
 - **History can be empty**: `getPropertyDataList` often returns nothing, and never returned `ACvoltage_Switchover`. Use `getDeviceBusinessAttributes` for current values.
 - **Data timestamps ~2 hours behind local time**: The Quectel cloud stores timestamps in a non-local timezone. Does not affect functionality.

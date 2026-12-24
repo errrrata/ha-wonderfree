@@ -68,6 +68,7 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self._user_desired_hfr: str | None = None  # last non-nudge value we observed
         self._nudge_in_effect: bool = False     # we issued a nudge and haven't restored yet
         self._watchdog_task: asyncio.Task | None = None
+        self.live_updates: bool = False         # keep the device reporting all the time
 
         # Single DeviceInfo instance shared by all entities for this device.
         self.device_info = DeviceInfo(
@@ -165,6 +166,10 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
                         _LOGGER.debug("Silence watchdog: data resumed after %d silent window(s)",
                                       consecutive_silent_windows)
                         consecutive_silent_windows = 0
+                    if self.live_updates:
+                        # The device stops fast reporting after about 90 seconds
+                        await self._send_nudge()
+                        continue
                     # Politely restore the user's preferred mode if our nudge
                     # is still in effect and data has been stable long enough.
                     if (self._nudge_in_effect
@@ -193,6 +198,11 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         except asyncio.CancelledError:
             return
 
+    async def set_live_updates(self, enabled: bool) -> None:
+        self.live_updates = enabled
+        if enabled:
+            await self._send_nudge()
+
     async def _nudge_high_freq(self, idle: float, window: int) -> None:
         """Set high_frequency_reporting to wake the device into actively pushing.
 
@@ -208,6 +218,9 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
             "No WebSocket data in %.0fs — nudging device into high-frequency reporting (window %d)",
             idle, window,
         )
+        await self._send_nudge()
+
+    async def _send_nudge(self) -> None:
         try:
             await self.api.set_property(self.pk, self.dk, PROP_HIGH_FREQUENCY_REPORTING, HFR_NUDGE_MODE)
             self._nudge_in_effect = True

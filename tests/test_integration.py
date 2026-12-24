@@ -12,6 +12,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry
 from homeassistant.setup import async_setup_component
 
 REPO = Path(__file__).parent.parent
@@ -28,6 +29,8 @@ TSL = [
      "specs": {"min": "0", "max": "9", "step": "1", "unit": "dB"}},
     {"id": 4, "code": "mode", "name": "Mode", "subType": "RW", "dataType": "ENUM",
      "specs": [{"dataType": "ENUM", "name": "Eco", "value": "0"}, {"dataType": "ENUM", "name": "Max", "value": "1"}]},
+    {"id": 6, "code": "high_frequency_reporting", "name": "\u9ad8", "subType": "RW", "dataType": "ENUM",
+     "specs": [{"dataType": "ENUM", "name": "off", "value": "0"}]},
     {"id": 5, "code": "ac_data", "name": "AC data", "subType": "R", "dataType": "STRUCT",
      "specs": [{"id": 1, "code": "ac1_output_voltage", "name": "AC1 Voltage", "dataType": "INT",
                 "specs": {"min": "0", "max": "300", "step": "1", "unit": "V"}},
@@ -49,6 +52,7 @@ class Cloud:
         ]
         self.lifetime = 7200
         self.logins = 0
+        self.commands: list[dict] = []
         self.ws_tokens: list[str] = []
         self.sockets: list[web.WebSocketResponse] = []
         app = web.Application()
@@ -69,6 +73,7 @@ class Cloud:
             case "getDeviceBusinessAttributes":
                 data = {"customizeTslInfo": self.values}
             case "batchControlDevice":
+                self.commands += json.loads((await request.json())["data"])
                 data = {"failureList": [{"data": {}, "msg": "device offline"}] if self.refuse else []}
             case _:
                 data = {}
@@ -150,6 +155,46 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         voltage = self.hass.states.get("sensor.station_ac1_voltage")
         self.assertEqual((voltage.state, voltage.attributes["unit_of_measurement"]), ("230", "V"))
         self.assertIsNone(self.hass.states.get("sensor.station_never_sent"))
+
+    async def push(self, **values: int) -> None:
+        await self.until(lambda: self.cloud.sockets)
+        await self.cloud.sockets[0].send_json(
+            {"cmd": "message", "data": {"type": "MATTR", "data": {"kv": values}}})
+        await asyncio.sleep(0.1)
+
+    async def test_remaining_time(self) -> None:
+        await self.add_entry()
+        await self.push(ac_input=640, remain_time=6, remain_charging_time=6)
+        self.assertEqual(self.state("sensor.station_remaining_charge_time"), "6")
+        self.assertEqual(self.state("sensor.station_remaining_discharge_time"), "unknown")
+        await self.push(ac_input=0, remain_time=300, remain_charging_time=300)
+        self.assertEqual(self.state("sensor.station_remaining_charge_time"), "unknown")
+        self.assertEqual(self.state("sensor.station_remaining_discharge_time"), "300")
+
+    async def test_settings_have_no_second_sensor(self) -> None:
+        registry = entity_registry.async_get(self.hass)
+        registry.async_get_or_create("sensor", "wonderfree", "pk1_dk1_mode", suggested_object_id="old_mode")
+        await self.add_entry()
+        self.assertIsNone(registry.async_get("sensor.old_mode"))
+        self.assertIsNone(self.hass.states.get("sensor.station_mode"))
+
+    async def test_live_updates_are_renewed(self) -> None:
+        with patch("custom_components.wonderfree.coordinator._SILENCE_WATCHDOG_SECONDS", 0.3):
+            entry = await self.add_entry()
+            target = {"entity_id": "switch.station_live_updates"}
+            await self.hass.services.async_call("switch", "turn_on", target, blocking=True)
+            self.assertEqual(self.state("switch.station_live_updates"), "on")
+
+            async def sent_while_data_flows() -> int:
+                self.cloud.commands.clear()
+                for _ in range(10):
+                    self.coordinator(entry)._handle_ws_data({"battery_percentage": "95"})
+                    await asyncio.sleep(0.1)
+                return self.cloud.commands.count({"high_frequency_reporting": "3"})
+
+            self.assertGreaterEqual(await sent_while_data_flows(), 2)
+            await self.hass.services.async_call("switch", "turn_off", target, blocking=True)
+            self.assertEqual(await sent_while_data_flows(), 0)
 
     async def test_refused_command(self) -> None:
         await self.add_entry()

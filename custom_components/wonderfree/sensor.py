@@ -12,6 +12,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfPower, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -198,7 +199,14 @@ async def async_setup_entry(
 
     # Add generic sensors for TSL properties not covered by hardcoded descriptions.
     known = {desc.property_code for desc in SENSORS}
+    registry = er.async_get(hass)
     for prop in coordinator.tsl_properties:
+        if prop.has_control:
+            # Versions before 1.1.4 also made a sensor of it
+            unique_id = f"{coordinator.pk}_{coordinator.dk}_{prop.code}"
+            if entity_id := registry.async_get_entity_id("sensor", DOMAIN, unique_id):
+                registry.async_remove(entity_id)
+            continue
         if prop.data_type in ("INT", "FLOAT", "TEXT", "ENUM") and prop.is_readable:
             if prop.code not in known:
                 entities.append(OukitelDynamicSensor(coordinator, prop))
@@ -233,15 +241,10 @@ class OukitelSensor(CoordinatorEntity[OukitelCoordinator], SensorEntity):
         data = self.coordinator.data
         code = self.entity_description.property_code
 
-        # Remaining charge time is only meaningful when charging
-        if code == "remain_charging_time":
-            ac = data.get("ac_input") or "0"
-            dc = data.get("dc_input") or "0"
-            try:
-                if float(ac) == 0 and float(dc) == 0:
-                    return None
-            except (ValueError, TypeError):
-                return None
+        # The device sends one number for both: time to full when charging, else time to empty
+        charging = any(float(data.get(source) or 0) for source in ("ac_input", "dc_input"))
+        if code == "remain_charging_time" and not charging or code == "remain_time" and charging:
+            return None
 
         raw = data.get(code)
         if raw is None:
