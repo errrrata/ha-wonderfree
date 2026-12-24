@@ -56,8 +56,8 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 | DC Output Power | W | 12 V car socket |
 | USB-C 1–4 Power | W | Per port |
 | USB-A 1–2 Power | W | Per port |
-| Remaining Discharge Time | min | Estimated by the device. Unknown while charging. On mains power it counts only what the battery itself loses, so it can be days |
-| Remaining Charge Time | min | Unknown when not charging |
+| Remaining Discharge Time | min | Estimated by the device. Unknown while charging, and for 30 seconds after charging starts or stops, as the device is slow to send the new time. On mains power it counts only what the battery itself loses, so it can be days |
+| Remaining Charge Time | min | Unknown when not charging, and for the first 30 seconds of charging |
 | Temperature | °C | |
 | Inverter Firmware | — | Disabled by default |
 | BMS Firmware | — | Disabled by default |

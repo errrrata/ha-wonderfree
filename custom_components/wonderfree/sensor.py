@@ -242,8 +242,10 @@ class OukitelSensor(CoordinatorEntity[OukitelCoordinator], SensorEntity):
         code = self.entity_description.property_code
 
         # The device sends one number for both: time to full when charging, else time to empty
-        charging = any(float(data.get(source) or 0) for source in ("ac_input", "dc_input"))
-        if code == "remain_charging_time" and not charging or code == "remain_time" and charging:
+        if code in ("remain_time", "remain_charging_time") and (
+            not self.coordinator.remaining_time_settled
+            or self.coordinator.charging != (code == "remain_charging_time")
+        ):
             return None
 
         raw = data.get(code)

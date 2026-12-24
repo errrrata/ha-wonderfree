@@ -163,13 +163,18 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
 
     async def test_remaining_time(self) -> None:
-        await self.add_entry()
-        await self.push(ac_input=640, remain_time=6, remain_charging_time=6)
-        self.assertEqual(self.state("sensor.station_remaining_charge_time"), "6")
-        self.assertEqual(self.state("sensor.station_remaining_discharge_time"), "unknown")
-        await self.push(ac_input=0, remain_time=300, remain_charging_time=300)
-        self.assertEqual(self.state("sensor.station_remaining_charge_time"), "unknown")
-        self.assertEqual(self.state("sensor.station_remaining_discharge_time"), "300")
+        charge, discharge = "sensor.station_remaining_charge_time", "sensor.station_remaining_discharge_time"
+        with patch("custom_components.wonderfree.coordinator._REMAINING_TIME_SETTLES_SECONDS", 0.4):
+            await self.add_entry()
+            await self.push(ac_input=640, remain_time=6, remain_charging_time=6)
+            await self.until(lambda: self.state(charge) == "6")
+            self.assertEqual(self.state(discharge), "unknown")
+            # The time to full still arrives after charging has stopped
+            await self.push(ac_input=0, remain_time=7, remain_charging_time=7)
+            self.assertEqual((self.state(charge), self.state(discharge)), ("unknown", "unknown"))
+            await self.push(remain_time=300, remain_charging_time=300)
+            await self.until(lambda: self.state(discharge) == "300")
+            self.assertEqual(self.state(charge), "unknown")
 
     async def test_settings_have_no_second_sensor(self) -> None:
         registry = entity_registry.async_get(self.hass)

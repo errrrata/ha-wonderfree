@@ -4,10 +4,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import CLOUD_ERRORS, QuectelApi
@@ -35,6 +36,8 @@ _NUDGES_BEFORE_RECONNECT = 2
 # mode (i.e. undoing our nudge). Long enough to confirm data flow is stable;
 # short enough to be a good citizen if the device is naturally active.
 _RESTORE_USER_MODE_AFTER_SECONDS = 120
+# The remaining time follows up to about 20 seconds after charging starts or stops
+_REMAINING_TIME_SETTLES_SECONDS = 30
 
 
 class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
@@ -69,6 +72,9 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self._nudge_in_effect: bool = False     # we issued a nudge and haven't restored yet
         self._watchdog_task: asyncio.Task | None = None
         self.live_updates: bool = False         # keep the device reporting all the time
+        self.charging: bool | None = None
+        self.remaining_time_settled: bool = False
+        self._cancel_settling: CALLBACK_TYPE | None = None
 
         # Single DeviceInfo instance shared by all entities for this device.
         self.device_info = DeviceInfo(
@@ -102,6 +108,9 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         if self._watchdog_task:
             self._watchdog_task.cancel()
             self._watchdog_task = None
+        if self._cancel_settling:
+            self._cancel_settling()
+            self._cancel_settling = None
         if self._ws:
             await self._ws.stop()
             self._ws = None
@@ -127,7 +136,26 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
 
         current = dict(self.data or {})
         current.update(properties)
+        self._track_charging(current)
         self.async_set_updated_data(current)
+
+    @callback
+    def _track_charging(self, data: dict[str, str | None]) -> None:
+        charging = any(float(data.get(source) or 0) for source in ("ac_input", "dc_input"))
+        if charging == self.charging:
+            return
+        self.charging = charging
+        self.remaining_time_settled = False
+        if self._cancel_settling:
+            self._cancel_settling()
+        self._cancel_settling = async_call_later(
+            self.hass, _REMAINING_TIME_SETTLES_SECONDS, self._remaining_time_has_settled)
+
+    @callback
+    def _remaining_time_has_settled(self, _now: datetime) -> None:
+        self._cancel_settling = None
+        self.remaining_time_settled = True
+        self.async_update_listeners()
 
     @callback
     def _handle_ws_online(self, online: bool) -> None:
@@ -259,4 +287,6 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         _LOGGER.debug("Cloud returned %d values, without one: %s",
                       len(values), [code for code, value in values.items() if value is None])
         # Keep what we know when the cloud has no value
-        return {**(self.data or {}), **{code: value for code, value in values.items() if value is not None}}
+        data = {**(self.data or {}), **{code: value for code, value in values.items() if value is not None}}
+        self._track_charging(data)
+        return data

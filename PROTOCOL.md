@@ -243,7 +243,7 @@ STRUCT properties are pushed as inline dicts in WebSocket messages and as JSON s
 - `remain_time` — estimated discharge time at current load; only meaningful when discharging
 - `remain_charging_time` — estimated time to full; only meaningful when `ac_input > 0` or `dc_input > 0`
 - `ac_charging_limit` — highest AC charging power in percent, not a battery level: 80 gave 640 W and 89 gave 712 W
-- `remain_time` and `remain_charging_time` carry the same number: time to full when charging, else time to empty
+- `remain_time` and `remain_charging_time` carry the same number: time to full when charging, else time to empty. After charging starts or stops the right number usually follows within 20 seconds
 
 ---
 
