@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import CLOUD_ERRORS, QuectelApi
 from .const import (
+    BOOL_FALSE,
     BOOL_TRUE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -39,10 +40,9 @@ _NUDGES_BEFORE_RECONNECT = 2
 _RESTORE_USER_MODE_AFTER_SECONDS = 120
 # The remaining time follows up to about 20 seconds after charging starts or stops
 _REMAINING_TIME_SETTLES_SECONDS = 30
-# A P2001 Plus switched its unused USB output off after 30 minutes. An output
-# that is kept on is switched on again when it is off, and before that time.
+# A P2001 Plus switches its unused USB output off 30 minutes after it was switched
+# on. Sending "on" again before that does not restart its timer, and it beeps.
 _KEEP_ON_RETRY_SECONDS = 60
-_KEEP_ON_RENEW_SECONDS = 20 * 60
 _KEEP_ON_MIN_BATTERY = 20  # percent
 
 
@@ -165,15 +165,13 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
             return
         now = time.monotonic()
         for code, commanded_at in self._kept_on.items():
-            is_on = str(data.get(code)).lower() == BOOL_TRUE
-            if now - commanded_at >= (_KEEP_ON_RENEW_SECONDS if is_on else _KEEP_ON_RETRY_SECONDS):
+            is_off = str(data.get(code)).lower() == BOOL_FALSE
+            if is_off and now - commanded_at >= _KEEP_ON_RETRY_SECONDS:
                 self._kept_on[code] = now
-                self.hass.async_create_background_task(
-                    self._switch_on(code, was_on=is_on), f"wonderfree keep {code} on")
+                self.hass.async_create_background_task(self._switch_on(code), f"wonderfree keep {code} on")
 
-    async def _switch_on(self, code: str, *, was_on: bool) -> None:
-        if not was_on:
-            _LOGGER.info("%s is off, switching it on again", code)
+    async def _switch_on(self, code: str) -> None:
+        _LOGGER.info("%s is off, switching it on again", code)
         try:
             await self.api.set_property(self.pk, self.dk, code, BOOL_TRUE)
         except CLOUD_ERRORS as err:

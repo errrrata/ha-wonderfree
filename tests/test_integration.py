@@ -209,8 +209,7 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             await self.push(**values)
             return list(self.cloud.commands)
 
-        with (patch("custom_components.wonderfree.coordinator._KEEP_ON_RETRY_SECONDS", 0.3),
-              patch("custom_components.wonderfree.coordinator._KEEP_ON_RENEW_SECONDS", 1)):
+        with patch("custom_components.wonderfree.coordinator._KEEP_ON_RETRY_SECONDS", 0.3):
             await self.add_entry()
             on = [{"usb_switch": "true"}]
             self.assertEqual(await commands_after(usb_switch=False), [])
@@ -220,10 +219,7 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.3)
             self.assertEqual(await commands_after(usb_switch=False), on)
             await asyncio.sleep(0.3)
-            self.assertEqual(await commands_after(usb_switch=True), [])
-            await asyncio.sleep(1)
-            self.assertEqual(await commands_after(usb_switch=True), on, "not renewed")
-            await asyncio.sleep(0.3)
+            self.assertEqual(await commands_after(usb_switch=True), [], "sent while it was on")
             self.assertEqual(await commands_after(usb_switch=False, battery_percentage=19), [])
             self.assertEqual(await commands_after(battery_percentage=20), on)
 
