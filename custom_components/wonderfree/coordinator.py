@@ -103,7 +103,10 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
             on_online=self._handle_ws_online,
         )
         self.hass.async_create_task(self._ws.start())
-        self._watchdog_task = self.hass.async_create_task(self._silence_watchdog())
+        # A background task, as Home Assistant waits for normal ones when it starts
+        self._watchdog_task = self.hass.async_create_background_task(
+            self._silence_watchdog(), "wonderfree silence watchdog"
+        )
 
     async def stop_websocket(self) -> None:
         if self._watchdog_task:
