@@ -30,7 +30,8 @@ TSL = [
      "specs": [{"dataType": "ENUM", "name": "Eco", "value": "0"}, {"dataType": "ENUM", "name": "Max", "value": "1"}]},
     {"id": 5, "code": "ac_data", "name": "AC data", "subType": "R", "dataType": "STRUCT",
      "specs": [{"id": 1, "code": "ac1_output_voltage", "name": "AC1 Voltage", "dataType": "INT",
-                "specs": {"min": "0", "max": "300", "step": "1", "unit": "V"}}]},
+                "specs": {"min": "0", "max": "300", "step": "1", "unit": "V"}},
+               {"id": 2, "code": "never_sent", "name": "Never sent", "dataType": "INT", "specs": {}}]},
 ]
 DATA = {"region": "EU", "email": "a@example.com", "password": "x", "pk": "pk1", "dk": "dk1", "device_name": "Station"}
 
@@ -148,6 +149,7 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((select.state, select.attributes["options"]), ("Max", ["Eco", "Max"]))
         voltage = self.hass.states.get("sensor.station_ac1_voltage")
         self.assertEqual((voltage.state, voltage.attributes["unit_of_measurement"]), ("230", "V"))
+        self.assertIsNone(self.hass.states.get("sensor.station_never_sent"))
 
     async def test_refused_command(self) -> None:
         await self.add_entry()

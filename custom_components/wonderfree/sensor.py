@@ -207,7 +207,8 @@ async def async_setup_entry(
                 if sub.data_type == "BOOL":
                     continue  # These repeat the switches
                 sub_code = f"{prop.code}.{sub.code}"
-                if sub_code not in known:
+                # Devices do not send every value in their schema
+                if sub_code not in known and sub_code in coordinator.data:
                     entities.append(OukitelDynamicStructSensor(coordinator, prop.code, sub))
 
     async_add_entities(entities)
