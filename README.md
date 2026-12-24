@@ -111,4 +111,3 @@ See [PROTOCOL.md](PROTOCOL.md) for full reverse-engineering documentation of the
 ## Known Issues
 
 - **AC Charging Power is 0 while plugged in**: A full battery is left to drop to about 95 % before the device charges it again.
-- **External Power may stay on during a power cut**: it is on when Total Input Power is not 0, which by our notes also counts power taken from the battery. Not tested.

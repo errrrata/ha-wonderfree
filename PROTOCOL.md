@@ -236,7 +236,7 @@ STRUCT properties are pushed as inline dicts in WebSocket messages and as JSON s
 
 ### Notes on Power Properties
 
-- `total_input_power` — wall input when charging; battery→inverter power when discharging
+- `total_input_power` — power taken from the wall, for charging and for the output; 0 when unplugged (checked 2026-12-24 by unplugging a P2001 Plus)
 - `total_output_power` — total power delivered to all connected loads
 - `ac_input` — AC-to-battery charging power; 0 when not charging from AC
 - `dc_input` — DC/solar-to-battery charging power; 0 when not charging
