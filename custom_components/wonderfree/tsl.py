@@ -32,12 +32,8 @@ def _parse_one(raw: dict, parent_mode: str = "r") -> TslProperty | None:
     if not code:
         return None
 
-    dt = raw.get("dataType") or {}
-    if isinstance(dt, str):
-        dtype, specs = dt.upper(), {}
-    else:
-        dtype = ((dt.get("type") or dt.get("dataType") or "TEXT")).upper()
-        specs = dt.get("specs") or {}
+    dtype = (raw.get("dataType") or "TEXT").upper()
+    specs = raw.get("specs") or {}
 
     mode = (raw.get("mode") or raw.get("subType") or parent_mode).lower().strip()
     if mode not in ("r", "rw", "w"):

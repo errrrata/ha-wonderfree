@@ -11,6 +11,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant import bootstrap, config_entries, core, loader
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 REPO = Path(__file__).parent.parent
@@ -19,8 +20,17 @@ sys.path.insert(0, str(REPO))
 from custom_components.wonderfree.const import REGIONS  # noqa: E402
 
 TSL = [
-    {"id": 1, "code": "battery_percentage", "name": "Battery", "subType": "R", "dataType": "INT"},
-    {"id": 2, "code": "ac_switch", "name": "AC", "subType": "RW", "dataType": "BOOL"},
+    {"id": 1, "code": "battery_percentage", "name": "Battery", "subType": "R", "dataType": "INT",
+     "specs": {"min": "0", "max": "100", "step": "1", "unit": "%"}},
+    {"id": 2, "code": "ac_switch", "name": "AC", "subType": "RW", "dataType": "BOOL",
+     "specs": [{"dataType": "BOOL", "name": "on", "value": "true"}]},
+    {"id": 3, "code": "volume", "name": "Volume", "subType": "RW", "dataType": "INT",
+     "specs": {"min": "0", "max": "9", "step": "1", "unit": "dB"}},
+    {"id": 4, "code": "mode", "name": "Mode", "subType": "RW", "dataType": "ENUM",
+     "specs": [{"dataType": "ENUM", "name": "Eco", "value": "0"}, {"dataType": "ENUM", "name": "Max", "value": "1"}]},
+    {"id": 5, "code": "ac_data", "name": "AC data", "subType": "R", "dataType": "STRUCT",
+     "specs": [{"id": 1, "code": "ac1_output_voltage", "name": "AC1 Voltage", "dataType": "INT",
+                "specs": {"min": "0", "max": "300", "step": "1", "unit": "V"}}]},
 ]
 DATA = {"region": "EU", "email": "a@example.com", "password": "x", "pk": "pk1", "dk": "dk1", "device_name": "Station"}
 
@@ -28,10 +38,13 @@ DATA = {"region": "EU", "email": "a@example.com", "password": "x", "pk": "pk1", 
 class Cloud:
     def __init__(self) -> None:
         self.down = False
+        self.refuse = False
         self.values = [
             {"resourceCode": "battery_percentage", "dataType": "INT", "resourceValce": "95"},
             {"resourceCode": "ac_switch", "dataType": "BOOL", "resourceValce": "true"},
-            {"resourceCode": "ac_data", "dataType": "STRUCT", "resourceValce": '{"ac1_output":"320"}'},
+            {"resourceCode": "ac_data", "dataType": "STRUCT", "resourceValce": '{"ac1_output":"320","ac1_output_voltage":"230"}'},
+            {"resourceCode": "volume", "dataType": "INT", "resourceValce": "4"},
+            {"resourceCode": "mode", "dataType": "ENUM", "resourceValce": "1"},
         ]
         self.lifetime = 7200
         self.logins = 0
@@ -54,6 +67,8 @@ class Cloud:
                 data = {"properties": TSL}
             case "getDeviceBusinessAttributes":
                 data = {"customizeTslInfo": self.values}
+            case "batchControlDevice":
+                data = {"failureList": [{"data": {}, "msg": "device offline"}] if self.refuse else []}
             case _:
                 data = {}
         return web.json_response({"code": 200, "data": data})
@@ -123,6 +138,27 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             "kv": {"battery_percentage": 94, "ac_data": {"ac1_output": 300}}}}})
         await self.until(lambda: self.state("sensor.station_battery") == "94")
         self.assertEqual(self.state("sensor.station_ac_output_power"), "300")
+
+    async def test_entities_from_schema(self) -> None:
+        await self.add_entry()
+        number = self.hass.states.get("number.station_volume")
+        self.assertEqual((number.state, number.attributes["max"], number.attributes["unit_of_measurement"]),
+                         ("4.0", 9, "dB"))
+        select = self.hass.states.get("select.station_mode")
+        self.assertEqual((select.state, select.attributes["options"]), ("Max", ["Eco", "Max"]))
+        voltage = self.hass.states.get("sensor.station_ac1_voltage")
+        self.assertEqual((voltage.state, voltage.attributes["unit_of_measurement"]), ("230", "V"))
+
+    async def test_refused_command(self) -> None:
+        await self.add_entry()
+        target = {"entity_id": "switch.station_ac_output"}
+        self.cloud.refuse = True
+        with self.assertRaisesRegex(HomeAssistantError, "device offline"):
+            await self.hass.services.async_call("switch", "turn_off", target, blocking=True)
+        self.assertEqual(self.state("switch.station_ac_output"), "on")
+        self.cloud.refuse = False
+        await self.hass.services.async_call("switch", "turn_off", target, blocking=True)
+        self.assertEqual(self.state("switch.station_ac_output"), "off")
 
     async def test_value_is_kept_when_cloud_has_none(self) -> None:
         entry = await self.add_entry()

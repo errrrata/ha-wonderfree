@@ -2,7 +2,7 @@
 
 Home Assistant integration for devices managed by the **Wonderfree / Quectel EU IoT** platform (used by Oukitel power stations and other devices on the same cloud).
 
-Real-time updates via WebSocket push — no polling lag.
+Updates are pushed by the device over a WebSocket. See [How It Works](#how-it-works) for how current they are.
 
 ---
 
@@ -79,6 +79,7 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 |---|---|
 | AC Output Voltage | 100 / 110 / 120 / 220 / 230 / 240 V |
 | AC Output Frequency | 50 Hz / 60 Hz |
+| Fast Reporting | Off / LAN / WiFi / LAN + WiFi. The watchdog below also changes it |
 
 ### Numbers
 | Entity | Range | Notes |
@@ -89,9 +90,9 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 
 ## How It Works
 
-The integration connects to the Quectel IoT cloud via WebSocket immediately after setup. Device property changes are pushed in real time — typically within 1–2 seconds of the device reporting.
+The integration connects to the Quectel IoT cloud via WebSocket immediately after setup. Device property changes are pushed within 1–2 seconds of the device reporting. A P2001 Plus was seen to report for about 90 seconds after each wake-up and then go quiet until the watchdog woke it again, so values can be up to about 90 seconds old.
 
-A 60-second HTTP poll runs as a fallback in case the WebSocket connection drops.
+When nothing was pushed for 60 seconds, all current values are read over HTTP. Entities become unavailable when that fails, until the cloud can be reached again.
 
 ### Silence watchdog
 
@@ -110,4 +111,3 @@ See [PROTOCOL.md](PROTOCOL.md) for full reverse-engineering documentation of the
 ## Known Issues
 
 - **`ac_input = 0` while plugged in**: When `battery_percentage >= AC Charging Limit`, the device stops charging and reports `ac_input = 0`. Set the AC Charging Limit to 100% to allow charging to full.
-- **`AC Output Voltage` shows unknown on first load**: This property is only reported when it changes. The value you set will be shown immediately; the device's current value won't appear until it changes.

@@ -13,6 +13,8 @@ import aiohttp
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .const import DEFAULT_REGION, REGIONS
 
 # Hard cap on every HTTP call. Without this, a stalled cloud response
@@ -48,8 +50,8 @@ def _headers(token: str | None = None) -> dict:
     return h
 
 
-class QuectelApiError(Exception):
-    pass
+class QuectelApiError(HomeAssistantError):
+    """The cloud refused a request. Home Assistant shows the message to the user."""
 
 
 # Everything a call to the cloud can fail with
@@ -182,3 +184,6 @@ class QuectelApi:
 
         if body.get("code") not in (0, 200):
             raise QuectelApiError(f"Control failed: {body.get('msg')} ({body.get('code')})")
+        if failures := (body.get("data") or {}).get("failureList"):
+            reason = (failures[0].get("data") or {}).get("msg") or failures[0].get("msg")
+            raise QuectelApiError(f"The device did not accept the command: {reason}")

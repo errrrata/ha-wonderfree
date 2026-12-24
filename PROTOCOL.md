@@ -341,5 +341,5 @@ The device appears to time out of this mode after ~90 seconds of inactivity, so 
 ## Known Issues & Limitations
 
 - **`ac_input = 0` while plugged in**: When `battery_percentage >= ac_charging_limit`, the device stops AC charging and reports `ac_input = 0`. Set `AC Charging Limit` to 100% to allow charging to full.
-- **`ACvoltage_Switchover` unknown on first load**: This property is only reported to the cloud when its value changes; the current device value won't appear until it changes.
+- **History can be empty**: `getPropertyDataList` often returns nothing, and never returned `ACvoltage_Switchover`. Use `getDeviceBusinessAttributes` for current values.
 - **Data timestamps ~2 hours behind local time**: The Quectel cloud stores timestamps in a non-local timezone. Does not affect functionality.

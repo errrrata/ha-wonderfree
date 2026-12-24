@@ -5,11 +5,12 @@ from dataclasses import dataclass, field
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, PROP_HIGH_FREQUENCY_REPORTING
 from .coordinator import OukitelCoordinator
 from .tsl import TslProperty
 
@@ -39,6 +40,15 @@ SELECTS: tuple[OukitelSelectDescription, ...] = (
         icon="mdi:sine-wave",
         option_map={"0": "50 Hz", "1": "60 Hz"},
         reverse_map={"50 Hz": "0", "60 Hz": "1"},
+    ),
+    OukitelSelectDescription(
+        key=PROP_HIGH_FREQUENCY_REPORTING,
+        property_code=PROP_HIGH_FREQUENCY_REPORTING,
+        name="Fast Reporting",
+        icon="mdi:update",
+        entity_category=EntityCategory.CONFIG,
+        option_map={"0": "Off", "1": "LAN", "2": "WiFi", "3": "LAN + WiFi"},
+        reverse_map={"Off": "0", "LAN": "1", "WiFi": "2", "LAN + WiFi": "3"},
     ),
 )
 

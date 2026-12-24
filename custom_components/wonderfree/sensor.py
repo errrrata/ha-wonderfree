@@ -204,6 +204,8 @@ async def async_setup_entry(
                 entities.append(OukitelDynamicSensor(coordinator, prop))
         elif prop.data_type == "STRUCT":
             for sub in prop.struct_specs:
+                if sub.data_type == "BOOL":
+                    continue  # These repeat the switches
                 sub_code = f"{prop.code}.{sub.code}"
                 if sub_code not in known:
                     entities.append(OukitelDynamicStructSensor(coordinator, prop.code, sub))
