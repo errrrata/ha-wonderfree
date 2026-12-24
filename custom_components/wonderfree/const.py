@@ -47,34 +47,6 @@ DEFAULT_REGION = "EU"
 # HTTP polling is a fallback only — WebSocket push handles real-time updates.
 DEFAULT_SCAN_INTERVAL = 60  # seconds
 
-# Scalar properties fetched individually
-PROPERTY_CODES = [
-    "battery_percentage",
-    "total_input_power",
-    "total_output_power",
-    "remain_time",
-    "remain_charging_time",
-    "temp",
-    "ac_input",
-    "dc_input",
-    "ac_switch",
-    "usb_switch",
-    "dc_switch",
-    "ac_charging_limit",
-    "Frequency_Switchover",
-    "ACvoltage_Switchover",
-    "AC_Version",
-    "BMS_Version",
-]
-
-# STRUCT properties — value is a JSON object; sub-keys are stored as "struct.subkey"
-STRUCT_CODES = [
-    "ac_data",
-    "dc_data",
-    "typec_data",
-    "usb_data",
-]
-
 # ----------------------------------------------------------------------
 # Wire-format constants for property codes/values used by integration logic
 # (i.e. values we send to or expect from the cloud as strings).

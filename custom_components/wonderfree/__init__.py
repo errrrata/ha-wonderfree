@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import logging
 
-import aiohttp
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import QuectelApi, QuectelApiError
+from .api import CLOUD_ERRORS, QuectelApi
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_REGION, DEFAULT_REGION, DOMAIN
 from .coordinator import OukitelCoordinator
 from .tsl import parse_tsl
@@ -19,36 +19,21 @@ PLATFORMS = ["binary_sensor", "sensor", "switch", "select", "number"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    _LOGGER.info("wonderfree: setup starting for entry %s", entry.entry_id)
-    session = aiohttp.ClientSession()
-    region = entry.data.get(CONF_REGION, DEFAULT_REGION)
-    api = QuectelApi(session, region=region)
-
-    try:
-        _LOGGER.info("wonderfree: logging in (region=%s, email=%s...)", region, entry.data[CONF_EMAIL][:3])
-        await api.login(entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD])
-        _LOGGER.info("wonderfree: login OK, token=%s...", (api.token or "")[:25])
-    except QuectelApiError as err:
-        await session.close()
-        _LOGGER.error("wonderfree: authentication failed: %s", err)
-        return False
-    except Exception:
-        await session.close()
-        _LOGGER.exception("wonderfree: login raised unexpected exception")
-        return False
-
     pk = entry.data["pk"]
     dk = entry.data["dk"]
+    if entry.unique_id is None:
+        # Versions before 1.1.4 did not save it
+        hass.config_entries.async_update_entry(entry, unique_id=f"{pk}_{dk}")
 
-    # Fetch TSL so entities can be created dynamically for any device model.
-    tsl_properties = []
+    api = QuectelApi(async_get_clientsession(hass), region=entry.data.get(CONF_REGION, DEFAULT_REGION))
     try:
-        _LOGGER.info("wonderfree: fetching TSL for pk=%s", pk)
-        tsl_data = await api.get_tsl(pk)
-        tsl_properties = parse_tsl(tsl_data)
-        _LOGGER.info("wonderfree: TSL loaded: %d properties", len(tsl_properties))
-    except Exception:
-        _LOGGER.exception("wonderfree: TSL fetch failed (continuing with empty TSL)")
+        await api.login(entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD])
+        # Entities are created from the TSL, for any device model
+        tsl_properties = parse_tsl(await api.get_tsl(pk))
+    except CLOUD_ERRORS as err:
+        # Home Assistant tries again later
+        raise ConfigEntryNotReady(f"Cannot connect to the Wonderfree cloud: {err!r}") from err
+    _LOGGER.debug("Logged in, device has %d properties", len(tsl_properties))
 
     coordinator = OukitelCoordinator(
         hass,
@@ -60,32 +45,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         serial_number=entry.data.get("sn", ""),
         tsl_properties=tsl_properties,
     )
-
-    try:
-        _LOGGER.info("wonderfree: initial HTTP poll (%d codes)", len(coordinator._poll_codes))
-        await coordinator.async_config_entry_first_refresh()
-        _LOGGER.info("wonderfree: initial poll done, %d data points", len(coordinator.data or {}))
-    except Exception:
-        _LOGGER.exception("wonderfree: initial poll failed (will rely on WebSocket push)")
-
+    await coordinator.async_config_entry_first_refresh()
     coordinator.start_websocket()
-    _LOGGER.info("wonderfree: WebSocket task scheduled")
-    # A silence watchdog inside the coordinator will nudge the device into
-    # high-frequency reporting only if no MATTR push arrives in the first minute.
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _LOGGER.info("wonderfree: setup complete")
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    coordinator: OukitelCoordinator = hass.data[DOMAIN].get(entry.entry_id)
-    if coordinator:
-        await coordinator.stop_websocket()
-
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-        if coordinator:
-            await coordinator.api._session.close()
+        coordinator: OukitelCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
+        await coordinator.stop_websocket()
     return unload_ok

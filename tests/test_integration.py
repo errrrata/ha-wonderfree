@@ -1,0 +1,186 @@
+"""Runs the integration in Home Assistant against a stand-in for the cloud. See run.sh."""
+import asyncio
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from homeassistant import bootstrap, config_entries, core, loader
+from homeassistant.setup import async_setup_component
+
+REPO = Path(__file__).parent.parent
+sys.path.insert(0, str(REPO))
+
+from custom_components.wonderfree.const import REGIONS  # noqa: E402
+
+TSL = [
+    {"id": 1, "code": "battery_percentage", "name": "Battery", "subType": "R", "dataType": "INT"},
+    {"id": 2, "code": "ac_switch", "name": "AC", "subType": "RW", "dataType": "BOOL"},
+]
+DATA = {"region": "EU", "email": "a@example.com", "password": "x", "pk": "pk1", "dk": "dk1", "device_name": "Station"}
+
+
+class Cloud:
+    def __init__(self) -> None:
+        self.down = False
+        self.values = [
+            {"resourceCode": "battery_percentage", "dataType": "INT", "resourceValce": "95"},
+            {"resourceCode": "ac_switch", "dataType": "BOOL", "resourceValce": "true"},
+            {"resourceCode": "ac_data", "dataType": "STRUCT", "resourceValce": '{"ac1_output":"320"}'},
+        ]
+        self.lifetime = 7200
+        self.logins = 0
+        self.ws_tokens: list[str] = []
+        self.sockets: list[web.WebSocketResponse] = []
+        app = web.Application()
+        app.router.add_get("/ws", self.websocket)
+        app.router.add_route("*", "/{path:.*}", self.http)
+        self.server = TestServer(app)
+
+    async def http(self, request: web.Request) -> web.Response:
+        if self.down:
+            raise web.HTTPServiceUnavailable
+        match request.path.rsplit("/", 1)[1]:
+            case "emailPwdLogin":
+                self.logins += 1
+                token = {"token": f"token{self.logins}", "expirationTime": int(time.time()) + self.lifetime}
+                data = {"accessToken": token, "refreshToken": token}
+            case "productTSL":
+                data = {"properties": TSL}
+            case "getDeviceBusinessAttributes":
+                data = {"customizeTslInfo": self.values}
+            case _:
+                data = {}
+        return web.json_response({"code": 200, "data": data})
+
+    async def websocket(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        async for msg in ws:
+            cmd = json.loads(msg.data)
+            if cmd["cmd"] == "login":
+                self.ws_tokens.append(cmd["data"]["token"])
+                await ws.send_json({"cmd": "login_resp", "data": {"code": 1}})
+                self.sockets.append(ws)
+        return ws
+
+
+class IntegrationTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.cloud = Cloud()
+        await self.cloud.server.start_server()
+        url = str(self.cloud.server.make_url("")).rstrip("/")
+        region = patch.dict(REGIONS["EU"], api_base=url, ws_url=f"{url}/ws")
+        region.start()
+        self.addCleanup(region.stop)
+
+        config = tempfile.mkdtemp()
+        Path(config, "custom_components").symlink_to(REPO / "custom_components")
+        self.hass = hass = core.HomeAssistant(config)
+        loader.async_setup(hass)
+        hass.config.skip_pip = True
+        hass.config_entries = config_entries.ConfigEntries(hass, {})
+        await bootstrap.async_load_base_functionality(hass)
+        await async_setup_component(hass, "network", {})
+        await hass.async_start()
+
+    async def asyncTearDown(self) -> None:
+        await self.hass.async_stop(force=True)
+        await self.cloud.server.close()
+
+    async def add_entry(self) -> config_entries.ConfigEntry:
+        entry = config_entries.ConfigEntry(
+            data=DATA, discovery_keys={}, domain="wonderfree", minor_version=1, options={},
+            source="user", subentries_data=None, title="Station", unique_id=None, version=1)
+        await self.hass.config_entries.async_add(entry)
+        await self.until(lambda: entry.state is not config_entries.ConfigEntryState.SETUP_IN_PROGRESS)
+        return entry
+
+    async def until(self, condition) -> None:
+        async with asyncio.timeout(5):
+            while not condition():
+                await asyncio.sleep(0.02)
+
+    def state(self, entity_id: str) -> str:
+        return self.hass.states.get(entity_id).state
+
+    def coordinator(self, entry: config_entries.ConfigEntry):
+        return self.hass.data["wonderfree"][entry.entry_id]
+
+    async def test_values_and_updates(self) -> None:
+        entry = await self.add_entry()
+        self.assertEqual(self.state("sensor.station_battery"), "95")
+        self.assertEqual(self.state("switch.station_ac_output"), "on")
+        self.assertEqual(self.state("sensor.station_ac_output_power"), "320")
+
+        await self.until(lambda: self.cloud.sockets)
+        await self.cloud.sockets[0].send_json({"cmd": "message", "data": {"type": "MATTR", "data": {
+            "kv": {"battery_percentage": 94, "ac_data": {"ac1_output": 300}}}}})
+        await self.until(lambda: self.state("sensor.station_battery") == "94")
+        self.assertEqual(self.state("sensor.station_ac_output_power"), "300")
+
+    async def test_value_is_kept_when_cloud_has_none(self) -> None:
+        entry = await self.add_entry()
+        self.cloud.values = [{"resourceCode": "battery_percentage", "dataType": "INT", "resourceValce": None}]
+        await self.coordinator(entry).async_refresh()
+        self.assertEqual(self.state("sensor.station_battery"), "95")
+        self.assertEqual(self.state("switch.station_ac_output"), "on")
+
+    async def test_unavailable_while_cloud_is_down(self) -> None:
+        entry = await self.add_entry()
+        self.cloud.down = True
+        await self.coordinator(entry).async_refresh()
+        self.assertEqual(self.state("sensor.station_battery"), "unavailable")
+        self.cloud.down = False
+        await self.coordinator(entry).async_refresh()
+        self.assertEqual(self.state("sensor.station_battery"), "95")
+
+    async def test_retries_when_cloud_is_down_at_startup(self) -> None:
+        self.cloud.down = True
+        entry = await self.add_entry()
+        self.assertIs(entry.state, config_entries.ConfigEntryState.SETUP_RETRY)
+
+    async def test_startup_is_not_held_up(self) -> None:
+        await self.add_entry()
+        async with asyncio.timeout(3):
+            await self.hass.async_block_till_done()
+
+    async def test_reconnect_renews_expired_login(self) -> None:
+        entry = await self.add_entry()
+        await self.until(lambda: self.cloud.ws_tokens)
+        self.coordinator(entry).api._token_expiry = 0
+        await self.coordinator(entry)._ws.force_reconnect()
+        await self.until(lambda: len(self.cloud.ws_tokens) == 2)
+        self.assertEqual(self.cloud.ws_tokens, ["token1", "token2"])
+
+    async def test_existing_entry_gets_unique_id(self) -> None:
+        entry = await self.add_entry()
+        self.assertEqual(entry.unique_id, "pk1_dk1")
+
+    async def test_unload(self) -> None:
+        entry = await self.add_entry()
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+
+    async def test_same_device_cannot_be_added_twice(self) -> None:
+        from custom_components.wonderfree import config_flow
+
+        async def devices(_api) -> list[dict]:
+            return [{"productKey": "pk1", "deviceKey": "dk1", "deviceName": "Station"}]
+
+        with patch.object(config_flow.QuectelApi, "get_device_list", devices):
+            results = [
+                await self.hass.config_entries.flow.async_init(
+                    "wonderfree", context={"source": "user"},
+                    data={"region": "EU", "email": "a@example.com", "password": "x"})
+                for _ in range(2)
+            ]
+        self.assertEqual([str(r["type"]) for r in results], ["create_entry", "abort"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

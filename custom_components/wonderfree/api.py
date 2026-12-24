@@ -52,6 +52,17 @@ class QuectelApiError(Exception):
     pass
 
 
+# Everything a call to the cloud can fail with
+CLOUD_ERRORS = (QuectelApiError, aiohttp.ClientError, TimeoutError)
+
+_CODE_NO_DATA = 5041  # The cloud has no values for this device yet
+
+
+def expand_struct(code: str, struct: dict) -> dict[str, str | None]:
+    """The values of a STRUCT property, by "struct_code.sub_code"."""
+    return {f"{code}.{sub}": None if value is None else str(value) for sub, value in struct.items()}
+
+
 class QuectelApi:
     def __init__(self, session: aiohttp.ClientSession, region: str = DEFAULT_REGION) -> None:
         self._session = session
@@ -95,6 +106,10 @@ class QuectelApi:
         if int(time.time()) >= self._token_expiry - 300:
             await self.login(self._email, self._password)
 
+    async def get_valid_token(self) -> str | None:
+        await self._ensure_token()
+        return self.token
+
     async def get_device_list(self) -> list[dict]:
         async with self._session.get(
             f"{self._api_base}/v2/binding/enduserapi/userDeviceList",
@@ -106,27 +121,30 @@ class QuectelApi:
             body = await resp.json(content_type=None)
         return (body.get("data") or {}).get("list") or []
 
-    async def get_property(self, pk: str, dk: str, code: str) -> str | None:
+    async def get_current_values(self, pk: str, dk: str) -> dict[str, str | None]:
+        """All current property values, with STRUCT properties also expanded."""
         await self._ensure_token()
-        now_ms = int(time.time() * 1000)
-        start_ms = now_ms - 86_400_000
         async with self._session.get(
-            f"{self._api_base}/v2/quecdatastorage/enduserapi/getPropertyDataList",
-            params={
-                "pk": pk, "dk": dk,
-                "attributeCode": code,
-                "startTimestamp": start_ms,
-                "endTimestamp": now_ms,
-                "page": 1, "pageSize": 1,
-            },
+            f"{self._api_base}/v2/binding/enduserapi/getDeviceBusinessAttributes",
+            params={"pk": pk, "dk": dk},
             headers=_headers(self.token),
             timeout=_HTTP_TIMEOUT,
         ) as resp:
             resp.raise_for_status()
             body = await resp.json(content_type=None)
 
-        items = (body.get("data") or {}).get("list") or []
-        return items[0]["propertyValue"] if items else None
+        if body.get("code") == _CODE_NO_DATA:
+            return {}
+        if body.get("code") not in (0, 200):
+            raise QuectelApiError(f"Reading values failed: {body.get('msg')} ({body.get('code')})")
+
+        values: dict[str, str | None] = {}
+        for item in (body.get("data") or {}).get("customizeTslInfo") or []:
+            code, value = item["resourceCode"], item.get("resourceValce")  # sic
+            values[code] = value
+            if item.get("dataType") == "STRUCT" and value:
+                values.update(expand_struct(code, json.loads(value)))
+        return values
 
     async def get_tsl(self, pk: str) -> dict:
         """Fetch TSL schema for a product key. Returns the 'data' dict."""

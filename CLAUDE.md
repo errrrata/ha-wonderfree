@@ -26,13 +26,15 @@ PROTOCOL.md                   — Full reverse-engineered API/WebSocket spec
 quectel_api.py                — Standalone test client
 ```
 
-Deploy to local HA: `./deploy.sh` then restart HA (or reload the integration).
+Deploy to local HA: `./deploy.sh` then restart HA. Reloading the integration does not load changed code.
+
+Tests: `tests/run.sh [Home Assistant image]`, against a stand-in for the cloud. They do not cover the real cloud.
 
 ## Integration Layout
 
 ```
 __init__.py      — Setup: login → TSL fetch → initial HTTP poll → start WebSocket
-api.py           — HTTP client (login, get_tsl, get_property, set_property, token refresh)
+api.py           — HTTP client (login, get_tsl, get_current_values, set_property, token refresh)
 coordinator.py   — DataUpdateCoordinator; WebSocket push primary, 60s HTTP poll fallback
 ws_client.py     — WebSocket client: connect, login, subscribe, kv-format MATTR parsing, reconnect
 tsl.py           — TSL parser: turns productTSL API response into TslProperty dataclasses

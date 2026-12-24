@@ -60,7 +60,7 @@ class OukitelConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not self._devices:
                     errors["base"] = "no_devices"
                 elif len(self._devices) == 1:
-                    return self._create_entry(self._devices[0])
+                    return await self._create_entry(self._devices[0])
                 else:
                     return await self.async_step_pick_device()
             finally:
@@ -79,7 +79,7 @@ class OukitelConfigFlow(ConfigFlow, domain=DOMAIN):
             chosen_dk = user_input["device"]
             device = next((d for d in self._devices if _dk(d) == chosen_dk), None)
             if device:
-                return self._create_entry(device)
+                return await self._create_entry(device)
 
         device_options = {
             _dk(d): f"{d.get('deviceName') or d.get('name') or _dk(d)}  [{_pk(d)} / {_dk(d)}]"
@@ -90,12 +90,12 @@ class OukitelConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required("device"): vol.In(device_options)}),
         )
 
-    def _create_entry(self, device: dict) -> ConfigFlowResult:
+    async def _create_entry(self, device: dict) -> ConfigFlowResult:
         pk = _pk(device)
         dk = _dk(device)
         name = device.get("deviceName") or device.get("name") or "Quectel Device"
 
-        self.async_set_unique_id(f"{pk}_{dk}")
+        await self.async_set_unique_id(f"{pk}_{dk}")
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title=name,

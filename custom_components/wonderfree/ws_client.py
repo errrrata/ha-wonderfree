@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import aiohttp
+
+from .api import expand_struct
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ class OukitelWebSocket:
         self,
         session: aiohttp.ClientSession,
         ws_url: str,
-        get_token: Callable[[], str | None],
+        get_token: Callable[[], Awaitable[str | None]],
         pk: str,
         dk: str,
         on_data: Callable[[dict[str, str | None]], None],
@@ -36,7 +38,7 @@ class OukitelWebSocket:
     ) -> None:
         self._session = session
         self._ws_url = ws_url
-        self._get_token = get_token   # callable so we always get the freshest token
+        self._get_token = get_token   # renews the token if it is about to expire
         self._pk = pk
         self._dk = dk
         self._on_data = on_data
@@ -97,7 +99,7 @@ class OukitelWebSocket:
             attempt += 1
 
     async def _connect_and_listen(self) -> None:
-        token = self._get_token()
+        token = await self._get_token()
         if not token:
             raise RuntimeError("No token available for WebSocket login")
 
@@ -197,8 +199,7 @@ class OukitelWebSocket:
             if isinstance(value, dict):
                 # Struct: store JSON string + expand each sub-key
                 properties[code] = json.dumps(value)
-                for sub_code, sub_val in value.items():
-                    properties[f"{code}.{sub_code}"] = str(sub_val) if sub_val is not None else None
+                properties.update(expand_struct(code, value))
             else:
                 properties[code] = str(value) if value is not None else None
 

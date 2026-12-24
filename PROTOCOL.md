@@ -95,8 +95,8 @@ signature  = <sha256_signature>
 {
   "code": 200,
   "data": {
-    "accessToken":  { "token": "Bearer eyJ...", "expirationTime": <unix_ms> },
-    "refreshToken": { "token": "Bearer eyJ...", "expirationTime": <unix_ms> }
+    "accessToken":  { "token": "Bearer eyJ...", "expirationTime": <unix_seconds> },
+    "refreshToken": { "token": "Bearer eyJ...", "expirationTime": <unix_seconds> }
   }
 }
 ```
@@ -134,6 +134,7 @@ All endpoints are under the region's `api_base`.
 |---|---|---|---|
 | GET | `/v2/binding/enduserapi/userDeviceList` | `currentPage`, `pageSize` | List bound devices |
 | GET | `/v2/binding/enduserapi/deviceInfo` | `pk`, `dk` | Full device info |
+| GET | `/v2/binding/enduserapi/getDeviceBusinessAttributes` | `pk`, `dk` | **All current values**, in `data.customizeTslInfo[]` as `resourceCode`, `dataType` and `resourceValce` (sic; a JSON string for STRUCT). Code 5041 means no data |
 | GET | `/v2/binding/enduserapi/productTSL` | `pk` | TSL schema (property definitions) |
 | POST | `/v2/binding/enduserapi/batchControlDevice` | JSON body | Send commands to device |
 
@@ -321,7 +322,7 @@ Reversed from `ve2.java`. Device ID = `"qd" + productKey + deviceKey`.
 - Access token: **2-hour** expiry (JWT, RS256)
 - Refresh token: **30-day** expiry
 - The integration re-authenticates with original credentials 5 minutes before expiry
-- Token expiry is read from `expirationTime` (Unix milliseconds) in the login response
+- Token expiry is read from `expirationTime` (Unix seconds) in the login response
 
 ---
 
