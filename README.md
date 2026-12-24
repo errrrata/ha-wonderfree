@@ -73,6 +73,7 @@ Entities are generated automatically from the device's TSL. For the Oukitel P200
 | AC Output | Toggle AC sockets |
 | USB Output | Toggle USB ports |
 | DC Output | Toggle 12 V car socket |
+| Keep USB On | Off by default. A P2001 Plus was seen to switch USB off after 30 minutes without use. This switches it on again, unless the battery is below 20 %. Turning USB Output off in Home Assistant also turns this off. USB that was switched off with the button or the app is switched on again |
 | Live Updates | Off by default. Keeps the device reporting every few seconds, at the cost of more cloud requests and more recorded history |
 
 ### Selects

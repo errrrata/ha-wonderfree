@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import CLOUD_ERRORS, QuectelApi
 from .const import (
+    BOOL_TRUE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     HFR_NUDGE_MODE,
@@ -38,6 +39,11 @@ _NUDGES_BEFORE_RECONNECT = 2
 _RESTORE_USER_MODE_AFTER_SECONDS = 120
 # The remaining time follows up to about 20 seconds after charging starts or stops
 _REMAINING_TIME_SETTLES_SECONDS = 30
+# A P2001 Plus switched its unused USB output off after 30 minutes. An output
+# that is kept on is switched on again when it is off, and before that time.
+_KEEP_ON_RETRY_SECONDS = 60
+_KEEP_ON_RENEW_SECONDS = 20 * 60
+_KEEP_ON_MIN_BATTERY = 20  # percent
 
 
 class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
@@ -72,6 +78,7 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         self._nudge_in_effect: bool = False     # we issued a nudge and haven't restored yet
         self._watchdog_task: asyncio.Task | None = None
         self.live_updates: bool = False         # keep the device reporting all the time
+        self._kept_on: dict[str, float] = {}    # output -> monotonic time of the last command
         self.charging: bool | None = None
         self.remaining_time_settled: bool = False
         self._cancel_settling: CALLBACK_TYPE | None = None
@@ -137,7 +144,40 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         current = dict(self.data or {})
         current.update(properties)
         self._track_charging(current)
+        self._keep_outputs_on(current)
         self.async_set_updated_data(current)
+
+    def is_kept_on(self, code: str) -> bool:
+        return code in self._kept_on
+
+    @callback
+    def set_keep_on(self, code: str, enabled: bool) -> None:
+        if enabled:
+            self._kept_on[code] = float("-inf")
+            self._keep_outputs_on(self.data)
+        else:
+            self._kept_on.pop(code, None)
+        self.async_update_listeners()
+
+    @callback
+    def _keep_outputs_on(self, data: dict[str, str | None]) -> None:
+        if float(data.get("battery_percentage") or 0) < _KEEP_ON_MIN_BATTERY:
+            return
+        now = time.monotonic()
+        for code, commanded_at in self._kept_on.items():
+            is_on = str(data.get(code)).lower() == BOOL_TRUE
+            if now - commanded_at >= (_KEEP_ON_RENEW_SECONDS if is_on else _KEEP_ON_RETRY_SECONDS):
+                self._kept_on[code] = now
+                self.hass.async_create_background_task(
+                    self._switch_on(code, was_on=is_on), f"wonderfree keep {code} on")
+
+    async def _switch_on(self, code: str, *, was_on: bool) -> None:
+        if not was_on:
+            _LOGGER.info("%s is off, switching it on again", code)
+        try:
+            await self.api.set_property(self.pk, self.dk, code, BOOL_TRUE)
+        except CLOUD_ERRORS as err:
+            _LOGGER.warning("Cannot keep %s on: %r", code, err)
 
     @callback
     def _track_charging(self, data: dict[str, str | None]) -> None:
@@ -289,4 +329,5 @@ class OukitelCoordinator(DataUpdateCoordinator[dict[str, str | None]]):
         # Keep what we know when the cloud has no value
         data = {**(self.data or {}), **{code: value for code, value in values.items() if value is not None}}
         self._track_charging(data)
+        self._keep_outputs_on(data)
         return data

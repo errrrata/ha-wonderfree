@@ -44,6 +44,18 @@ SWITCHES: tuple[OukitelSwitchDescription, ...] = (
 )
 
 
+# Outputs that can be kept on. Only USB was seen to switch itself off.
+KEEP_ON_SWITCHES: tuple[OukitelSwitchDescription, ...] = (
+    OukitelSwitchDescription(
+        key="keep_usb_on",
+        property_code="usb_switch",
+        name="Keep USB On",
+        icon="mdi:usb",
+        entity_category=EntityCategory.CONFIG,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -51,6 +63,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: OukitelCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list = [OukitelSwitch(coordinator, desc) for desc in SWITCHES]
+    entities += [KeepOnSwitch(coordinator, desc) for desc in KEEP_ON_SWITCHES]
     if any(prop.code == PROP_HIGH_FREQUENCY_REPORTING for prop in coordinator.tsl_properties):
         entities.append(LiveUpdatesSwitch(coordinator))
 
@@ -95,6 +108,7 @@ class OukitelSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):
             self.coordinator.pk, self.coordinator.dk,
             self.entity_description.property_code, BOOL_FALSE,
         )
+        self.coordinator.set_keep_on(self.entity_description.property_code, False)
         _push(self.coordinator, self.entity_description.property_code, BOOL_FALSE)
 
 
@@ -126,6 +140,33 @@ class LiveUpdatesSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity, Res
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.set_live_updates(False)
         self.async_write_ha_state()
+
+
+class KeepOnSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity, RestoreEntity):
+    """Switches an output on again when the device turned it off. A setting of this integration."""
+    entity_description: OukitelSwitchDescription
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: OukitelCoordinator, description: OukitelSwitchDescription) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.pk}_{coordinator.dk}_{description.key}"
+        self._attr_device_info = coordinator.device_info
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) and last.state == STATE_ON:
+            self.coordinator.set_keep_on(self.entity_description.property_code, True)
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.is_kept_on(self.entity_description.property_code)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.coordinator.set_keep_on(self.entity_description.property_code, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.coordinator.set_keep_on(self.entity_description.property_code, False)
 
 
 class OukitelDynamicSwitch(CoordinatorEntity[OukitelCoordinator], SwitchEntity):

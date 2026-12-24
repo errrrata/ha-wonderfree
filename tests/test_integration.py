@@ -156,7 +156,7 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((voltage.state, voltage.attributes["unit_of_measurement"]), ("230", "V"))
         self.assertIsNone(self.hass.states.get("sensor.station_never_sent"))
 
-    async def push(self, **values: int) -> None:
+    async def push(self, **values: object) -> None:
         await self.until(lambda: self.cloud.sockets)
         await self.cloud.sockets[0].send_json(
             {"cmd": "message", "data": {"type": "MATTR", "data": {"kv": values}}})
@@ -200,6 +200,43 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(await sent_while_data_flows(), 2)
             await self.hass.services.async_call("switch", "turn_off", target, blocking=True)
             self.assertEqual(await sent_while_data_flows(), 0)
+
+    async def test_keep_usb_on(self) -> None:
+        keep, usb = {"entity_id": "switch.station_keep_usb_on"}, {"entity_id": "switch.station_usb_output"}
+
+        async def commands_after(**values: object) -> list[dict]:
+            self.cloud.commands.clear()
+            await self.push(**values)
+            return list(self.cloud.commands)
+
+        with (patch("custom_components.wonderfree.coordinator._KEEP_ON_RETRY_SECONDS", 0.3),
+              patch("custom_components.wonderfree.coordinator._KEEP_ON_RENEW_SECONDS", 1)):
+            await self.add_entry()
+            on = [{"usb_switch": "true"}]
+            self.assertEqual(await commands_after(usb_switch=False), [])
+            await self.hass.services.async_call("switch", "turn_on", keep, blocking=True)
+            await self.until(lambda: self.cloud.commands == on)
+            self.assertEqual(await commands_after(usb_switch=False), [], "asked again too soon")
+            await asyncio.sleep(0.3)
+            self.assertEqual(await commands_after(usb_switch=False), on)
+            await asyncio.sleep(0.3)
+            self.assertEqual(await commands_after(usb_switch=True), [])
+            await asyncio.sleep(1)
+            self.assertEqual(await commands_after(usb_switch=True), on, "not renewed")
+            await asyncio.sleep(0.3)
+            self.assertEqual(await commands_after(usb_switch=False, battery_percentage=19), [])
+            self.assertEqual(await commands_after(battery_percentage=20), on)
+
+            await asyncio.sleep(0.3)
+            self.cloud.refuse = True
+            self.assertEqual(await commands_after(usb_switch=False), on)
+            self.cloud.refuse = False
+            self.assertEqual(self.state("switch.station_keep_usb_on"), "on")
+
+            await self.hass.services.async_call("switch", "turn_off", usb, blocking=True)
+            self.assertEqual(self.state("switch.station_keep_usb_on"), "off")
+            await asyncio.sleep(0.3)
+            self.assertEqual(await commands_after(usb_switch=False), [])
 
     async def test_refused_command(self) -> None:
         await self.add_entry()
