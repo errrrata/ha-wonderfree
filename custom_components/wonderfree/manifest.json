@@ -1,16 +1,19 @@
 {
   "domain": "wonderfree",
   "name": "Wonderfree",
-  "version": "1.2.0",
-  "documentation": "https://github.com/errrrata/hacs-wonderfree",
-  "requirements": [
-    "pycryptodome>=3.0"
+  "categories": [
+    "energy.backup_power"
   ],
-  "dependencies": [],
   "codeowners": [
     "@errrrata"
   ],
-  "iot_class": "cloud_push",
   "config_flow": true,
-  "issue_tracker": "https://github.com/errrrata/hacs-wonderfree/issues"
+  "dependencies": [],
+  "documentation": "https://github.com/errrrata/hacs-wonderfree",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/errrrata/hacs-wonderfree/issues",
+  "requirements": [
+    "pycryptodome>=3.0"
+  ],
+  "version": "1.2.1"
 }

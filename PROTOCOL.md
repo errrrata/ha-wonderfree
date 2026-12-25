@@ -40,7 +40,7 @@ Tested device:
 
 This device uses the **Quectel/Acceleronix** IoT platform, **not Tuya**.
 
-Three regions exist, each with distinct endpoints and credentials (extracted from `wf0.java` in the APK):
+Three regions exist, each with distinct endpoints and credentials:
 
 | Region | API Base | WebSocket |
 |---|---|---|
@@ -55,8 +55,6 @@ Region credentials (user domain and app secret) are in `const.py` `REGIONS` dict
 ---
 
 ## Authentication Protocol
-
-Reverse-engineered from `b94.java`, `m42.java`, `iw4.java`, `cc4.java`.
 
 ### Password Encryption
 
@@ -106,7 +104,7 @@ signature  = <sha256_signature>
 
 ### Request Headers (all authenticated calls)
 
-Reverse-engineered from `j66.java` (OkHttp interceptor):
+Every authenticated call carries:
 
 ```
 Authorization:    Bearer eyJ...
@@ -284,7 +282,7 @@ The `data` field is a **JSON-encoded string** containing an array of `{code: val
 
 ## WebSocket Real-Time Protocol
 
-Reversed from `yv6.java` in the APK. Uses the same `Bearer` JWT as the HTTP API.
+Uses the same `Bearer` JWT as the HTTP API.
 
 1. Connect to the region's `ws_url`
 2. Send `{"cmd":"login","data":{"token":"Bearer eyJ..."}}`
@@ -306,7 +304,7 @@ Server sends `{"data":"pong"}` keepalives — ignore. Reconnect with **exponenti
 
 ### MQTT Topic Format
 
-Reversed from `ve2.java`. Device ID = `"qd" + productKey + deviceKey`.
+Device ID = `"qd" + productKey + deviceKey`.
 
 | Topic | Direction | Purpose |
 |---|---|---|
