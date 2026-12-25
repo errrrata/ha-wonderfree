@@ -23,7 +23,7 @@ Needs Home Assistant 2026.3 or newer.
 ### Marketplace (HACS before Home Assistant 2026.11)
 
 1. Go to **Settings → Marketplace**, open the menu and choose **Custom repositories**
-2. Add `https://github.com/errrrata/hacs-wonderfree`, type **Integration**
+2. Add `https://github.com/errrrata/ha-wonderfree`, type **Integration**
 3. Install **Wonderfree**, and restart Home Assistant if it asks for it
 
 ### Manual

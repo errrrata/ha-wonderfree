@@ -9,9 +9,9 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/errrrata/hacs-wonderfree",
+  "documentation": "https://github.com/errrrata/ha-wonderfree",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/errrrata/hacs-wonderfree/issues",
+  "issue_tracker": "https://github.com/errrrata/ha-wonderfree/issues",
   "requirements": [
     "pycryptodome>=3.0"
   ],
