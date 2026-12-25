@@ -1,6 +1,9 @@
 {
   "domain": "wonderfree",
   "name": "Wonderfree",
+  "categories": [
+    "energy.backup_power"
+  ],
   "codeowners": [
     "@errrrata"
   ],
