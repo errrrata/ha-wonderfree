@@ -4,8 +4,7 @@ CONF_EMAIL   = "email"
 CONF_PASSWORD = "password"
 CONF_REGION  = "region"
 
-# All three regions extracted from wf0.java (T2wg3R9zLj method, indices 0/1/2).
-# All three regions from wf0.java T2wg3R9zLj(int) (indices 0/1/2).
+# These identify the app to the cloud. They are the same for every user.
 # ws_url      = primary WebSocket (JSON protocol, /ws/v1)
 # ws_url_v2   = secondary WebSocket (MQTT-over-WS, /ws/v2, port 8443) — reserved for future use
 REGIONS: dict[str, dict[str, str]] = {
@@ -35,7 +34,7 @@ REGIONS: dict[str, dict[str, str]] = {
     },
 }
 
-# MQTT topic format (from ve2.java) — device_id = "qd" + productKey + deviceKey
+# MQTT topic format — device_id = "qd" + productKey + deviceKey
 # Publish: q/1/d/{device_id}/bus_
 # Subscribe: q/2/d/{device_id}/inf_   (telemetry)
 #            q/2/d/{device_id}/ack_   (command ack)

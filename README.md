@@ -2,13 +2,15 @@
 
 Home Assistant integration for devices managed by the **Wonderfree / Quectel EU IoT** platform (used by Oukitel power stations and other devices on the same cloud).
 
+> Unofficial, and depends on the Wonderfree cloud: it can stop working if the maker changes its service.
+
 Updates are pushed by the device over a WebSocket. See [How It Works](#how-it-works) for how current they are.
 
 ---
 
 ## Supported Devices
 
-Any device bound to a Wonderfree account. Entities are created automatically from the device's TSL (Thing Specification Language) schema fetched from the cloud, so any Quectel-platform device should work without code changes.
+Any device bound to a Wonderfree account. Entities are created automatically from the device's TSL (Thing Specification Language) schema fetched from the cloud, so other devices on the platform may work too, but they have not been tried.
 
 Tested on: **Oukitel P2001 Plus** (2200 Wh / 2400 W portable power station).
 
@@ -16,12 +18,13 @@ Tested on: **Oukitel P2001 Plus** (2200 Wh / 2400 W portable power station).
 
 ## Installation
 
-### HACS (recommended)
+Needs Home Assistant 2026.3 or newer.
 
-1. In HACS, go to **Integrations → Custom repositories**
-2. Add this repository URL, category **Integration**
-3. Install **Wonderfree**
-4. Restart Home Assistant
+### Marketplace (HACS before Home Assistant 2026.11)
+
+1. Go to **Settings → Marketplace**, open the menu and choose **Custom repositories**
+2. Add `https://github.com/errrrata/hacs-wonderfree`, type **Integration**
+3. Install **Wonderfree**, and restart Home Assistant if it asks for it
 
 ### Manual
 
@@ -112,3 +115,7 @@ See [PROTOCOL.md](PROTOCOL.md) for full reverse-engineering documentation of the
 ## Known Issues
 
 - **AC Charging Power is 0 while plugged in**: A full battery is left to drop to about 95 % before the device charges it again.
+
+## License and trademarks
+
+[MIT](LICENSE). This is an unofficial project, not affiliated with or endorsed by Oukitel, Wonderfree or Quectel. Product and company names belong to their owners and are used only to say what this works with. The protocol was worked out by studying how the app talks to its cloud. No code from the app is included.
